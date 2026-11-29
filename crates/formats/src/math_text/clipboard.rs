@@ -73,9 +73,18 @@ fn linear(node: ElementRef<'_>, depth: usize) -> Option<String> {
             }
             let base = parts(a)?;
             let rhs = parts(b)?;
-            let grouped = |el: ElementRef<'_>, value: String| {
+            let grouped = |mut el: ElementRef<'_>, value: String| {
+                // Publishers can wrap an operand in any number of styling rows.
+                while matches!(el.value().name(), "mrow" | "mstyle") {
+                    let mut items = el.child_elements();
+                    match (items.next(), items.next()) {
+                        (Some(child), None) => el = child,
+                        _ => break,
+                    }
+                }
                 if matches!(el.value().name(), "mfrac" | "mrow" | "mstyle")
-                    && el.child_elements().nth(1).is_some()
+                    || (matches!(name, "msup" | "msub")
+                        && matches!(el.value().name(), "msup" | "msub"))
                 {
                     format!("({value})")
                 } else {

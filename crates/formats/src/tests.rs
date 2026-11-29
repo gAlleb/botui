@@ -2792,7 +2792,7 @@ fn native_math_copies_nested_structure_and_keeps_partial_selections_exact() {
     for display in ["inline", "block"] {
         let doc = styled_fixture(
             &format!(
-                "<p>Before <math display='{display}'><mfrac><msqrt><mi>a</mi></msqrt><mrow><mi>b</mi><mo>+</mo><msup><mi>c</mi><mn>12</mn></msup></mrow></mfrac></math> after.</p>"
+                "<p>Before <math display='{display}'><mfrac><msqrt><mi>a</mi></msqrt><mstyle><mrow><mrow><mi>b</mi><mo>+</mo><msup><mi>c</mi><mn>12</mn></msup></mrow></mrow></mstyle></mfrac></math> after.</p>"
             ),
             "",
         );
