@@ -154,7 +154,10 @@ impl HistoryEntry {
 
     /// Includes finished and unavailable books, most recently read first.
     pub fn on_device() -> io::Result<Vec<Self>> {
-        let dir = state_dir()?.join("botui/history");
+        Self::in_directory(&state_dir()?.join("botui/history"))
+    }
+
+    fn in_directory(dir: &Path) -> io::Result<Vec<Self>> {
         let files = match fs::read_dir(dir) {
             Ok(v) => v,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
@@ -162,6 +165,10 @@ impl HistoryEntry {
         };
         let mut items: Vec<Self> = files
             .flatten()
+            .filter(|entry| {
+                entry.path().extension().is_some_and(|ext| ext == "json")
+                    && entry.file_type().is_ok_and(|kind| kind.is_file())
+            })
             .filter_map(|f| serde_json::from_reader(fs::File::open(f.path()).ok()?).ok())
             .collect();
         items.sort_by_key(|v| std::cmp::Reverse(v.read_at));
@@ -355,6 +362,26 @@ impl LocalState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_only_lists_published_records() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let dir = directory.path();
+        let mut entry = HistoryEntry {
+            path: PathBuf::from("novel.epub"),
+            percent: 8,
+            modified: None,
+            read_at: std::time::SystemTime::UNIX_EPOCH,
+        };
+        fs::write(dir.join("published.json"), serde_json::to_vec(&entry)?)?;
+        fs::write(dir.join("damaged.json"), b"{")?;
+        entry.percent = 99;
+        let mut unpublished = NamedTempFile::new_in(dir)?;
+        serde_json::to_writer(unpublished.as_file_mut(), &entry)?;
+        let entries = HistoryEntry::in_directory(dir)?;
+        assert_eq!(entries.iter().map(|e| e.percent).collect::<Vec<_>>(), [8]);
+        Ok(())
+    }
 
     #[test]
     fn changing_appearance_in_a_second_window_preserves_a_newer_reading_point() -> io::Result<()> {
