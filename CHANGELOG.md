@@ -6,7 +6,7 @@
 
 - Read inline and display TeX in Markdown, including formulas in tables. Select operands by their original source positions and switch to the original Markdown with F9.
 
-- Include the character under the mouse when a text selection ends between terminal motion events.
+- Include the character under the mouse when a text selection ends between terminal motion events in reflowable books and PDFs.
 
 - Find Greek words ending in sigma in PDF and DjVu text layers with either uppercase or lowercase queries.
 

@@ -825,8 +825,11 @@ impl Text {
                     }
                     MouseEventKind::Up(MouseButton::Left) if self.drag => {
                         self.drag = false;
+                        let end = Pointer::from(p);
+                        // A fast sweep can arrive as a press and a release only.
+                        self.dragged |= self.clicks.is_some_and(|(press, _, _)| press != end);
                         if self.dragged {
-                            self.drag_to(p.into());
+                            self.drag_to(end);
                         }
                         if !self.dragged
                             && self.clicks.is_some_and(|(_, _, count)| count < 3)

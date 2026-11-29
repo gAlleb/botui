@@ -1,6 +1,6 @@
 use ratatui::layout::{Position, Rect};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Pointer {
     pub cell: Position,
     pub fractions: [f32; 2],
