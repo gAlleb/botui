@@ -1,12 +1,46 @@
 #!/usr/bin/env python3
-"""Exercise the Foot/Sixel path in an isolated PTY: popup repaint and cached artwork."""
-import fcntl, importlib.util, os, pty, re, select, signal, struct, sys, tempfile, termios, time, zipfile
+"""Exercise Foot/Sixel PDF/comic repaint and selection inside typeset book formulas."""
+import base64, fcntl, importlib.util, os, pty, re, select, signal, struct, sys, tempfile, termios, time, zipfile
+from contextlib import contextmanager
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('shelf', ROOT / 'scripts/smoke-shelf.py')
 shelf = importlib.util.module_from_spec(spec); spec.loader.exec_module(shelf)
 SIXEL = re.compile(rb'\x1bP[^q\x1b]*q')
 RASTERS = re.compile(rb'\x1bP[^q\x1b]*q([^\x1b]*)\x1b\\')
+
+
+@contextmanager
+def sixel_terminal(binary, book, root, isolate_clipboard=False):
+    env = dict(os.environ, XDG_CONFIG_HOME=str(root), XDG_STATE_HOME=str(root), XDG_CACHE_HOME=str(root), TERM='foot')
+    if isolate_clipboard:
+        env["PATH"] = ""  # Capture OSC 52 in this private PTY.
+    for key in ('TMUX', 'STY', 'NO_COLOR', 'TERM_PROGRAM', 'KITTY_WINDOW_ID'): env.pop(key, None)
+    child, terminal = pty.fork()
+    if child == 0:
+        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 120, 1200, 800))
+        os.execve(str(binary), [str(binary), str(book)], env)
+    def collect(timeout=12, image=False):
+        data=bytearray(); start=last=time.monotonic(); tail=b''
+        while time.monotonic()-start < timeout:
+            if select.select([terminal],[],[],.01)[0]:
+                chunk=os.read(terminal,262144);data.extend(chunk);last=time.monotonic()
+                query=tail+chunk
+                if b'\x1b]10;?' in query: os.write(terminal,b'\x1b]10;rgb:dddd/dddd/dddd\x07')
+                if b'\x1b]11;?' in query: os.write(terminal,b'\x1b]11;rgb:2222/2222/2222\x07')
+                if b'\x1b[c' in query: os.write(terminal,b'\x1b[?62;4c')
+                if b'\x1b[5n' in query: os.write(terminal,b'\x1b[6;20;10t\x1b[0n')
+                tail=query[-5:]
+            elif data.rfind(b'\x1b[?2026l') > data.rfind(b'\x1b[?2026h') and time.monotonic()-last > .25 and (not image or SIXEL.search(data)):
+                return bytes(data)
+        raise AssertionError('Sixel frame did not finish')
+    def send(keys, image=False): os.write(terminal,keys);return collect(image=image)
+    try:
+        yield collect, send
+    finally:
+        os.kill(child, signal.SIGTERM)
+        os.waitpid(child, 0)
+        os.close(terminal)
 
 
 def check(binary, comic):
@@ -18,28 +52,7 @@ def check(binary, comic):
             with zipfile.ZipFile(book, 'w') as archive:
                 for i in range(3): archive.writestr(f'{i}.png', shelf.ORIGINAL_COVER)
         else: book.write_bytes(shelf.pdf(True))
-        env = dict(os.environ, XDG_CONFIG_HOME=temp, XDG_STATE_HOME=temp, XDG_CACHE_HOME=temp, TERM='foot')
-        for key in ('TMUX', 'STY', 'NO_COLOR', 'TERM_PROGRAM'): env.pop(key, None)
-        child, terminal = pty.fork()
-        if child == 0:
-            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 120, 1200, 800))
-            os.execve(str(binary), [str(binary), str(book)], env)
-        def collect(timeout=12, image=False):
-            data=bytearray(); start=last=time.monotonic(); tail=b''
-            while time.monotonic()-start < timeout:
-                if select.select([terminal],[],[],.01)[0]:
-                    chunk=os.read(terminal,262144);data.extend(chunk);last=time.monotonic()
-                    query=tail+chunk
-                    if b'\x1b]10;?' in query: os.write(terminal,b'\x1b]10;rgb:dddd/dddd/dddd\x07')
-                    if b'\x1b]11;?' in query: os.write(terminal,b'\x1b]11;rgb:2222/2222/2222\x07')
-                    if b'\x1b[c' in query: os.write(terminal,b'\x1b[?62;4c')
-                    if b'\x1b[5n' in query: os.write(terminal,b'\x1b[6;20;10t\x1b[0n')
-                    tail=query[-5:]
-                elif data.rfind(b'\x1b[?2026l') > data.rfind(b'\x1b[?2026h') and time.monotonic()-last > .25 and (not image or SIXEL.search(data)):
-                    return bytes(data)
-            raise AssertionError('Sixel frame did not finish')
-        def send(keys, image=False): os.write(terminal,keys);return collect(image=image)
-        try:
+        with sixel_terminal(binary, book, root) as (collect, send):
             initial = collect(image=True)
             assert SIXEL.search(initial), 'Sixel was not selected'
             # Full-height rasters must not scroll Foot after their final band.
@@ -65,10 +78,56 @@ def check(binary, comic):
                         if SIXEL.search(frame): assert title in frame and b'Cancel' in frame, 'Image erased the dialog'
             assert SIXEL.search(send(b'\x1b')), 'Closing the popup did not restore its covered pixels'
             print('PASS Sixel', 'comic background' if comic else 'PDF preview', 'and complete popup restoration', flush=True)
-        finally:
-            os.kill(child,signal.SIGTERM);os.waitpid(child,0);os.close(terminal)
+
+
+def check_formula(binary, kind):
+    with tempfile.TemporaryDirectory(prefix='botui-formula-') as temp:
+        root = Path(temp)
+        (root / 'botui').mkdir()
+        (root / 'botui/config.toml').write_text('zen=true\nzen_progress=false\nreading_layout="scroll"\n')
+        book = root / ('Fraction.' + kind)
+        if kind == 'epub':
+            book.write_bytes(shelf.epub('<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">'
+                                        '<mfrac><mn>71</mn><mn>293</mn></mfrac></math>'))
+        else:
+            book.write_text('# Formula\n\n$$\n\\frac{71}{293}\n$$\n')
+
+        def copied(frame):
+            match = re.search(rb'\x1b]52;c;([A-Za-z0-9+/=]*)\x07', frame)
+            assert match, 'No text reached the private terminal clipboard'
+            return base64.b64decode(match[1]).decode()
+
+        with sixel_terminal(binary, book, root, isolate_clipboard=True) as (collect, send):
+            initial = collect(image=True)
+            bitmap = RASTERS.search(initial)
+            assert bitmap
+            # No other illustrations exist. Locate the actual Sixel origin in
+            # the terminal stream. In the 10×20 grid the three denominator
+            # digits each occupy one cell directly below the numerator.
+            origins = re.findall(rb'\x1b\[(\d+);(\d+)H', initial[:bitmap.start()])
+            y, x = map(int, origins[-1])
+            y += 1
+            send(f'\x1b[<0;{x+1};{y}M'.encode(), image=True)
+            send(f'\x1b[<32;{x+2};{y}M'.encode(), image=True)
+            send(f'\x1b[<0;{x+2};{y}m'.encode())
+            assert (actual := copied(send(b' ay'))) == '93', (kind, actual)
+
+            send(b'\x1b')
+            send(f'\x1b[<0;{x};{y}M'.encode())
+            send(f'\x1b[<32;{x+1};{y}M'.encode())
+            send(f'\x1b[<0;{x+2};{y}m'.encode())
+            assert (actual := copied(send(b' ay'))) == '293', (kind, actual)
+
+            send(b'\x1b')
+            send(b' c')
+            send(b'/')
+            send(b'93')
+            send(b'\r')
+            assert (actual := copied(send(b'vly'))) == '93', (kind, actual)
+            print('PASS Sixel', kind, 'partial denominator selection, copy, Vim and search', flush=True)
 
 
 if __name__ == '__main__':
     binary=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else ROOT/'target/debug/botui'
     for comic in (False, True): check(binary,comic)
+    for kind in ('epub', 'md'): check_formula(binary, kind)
