@@ -339,6 +339,8 @@ BOTUI saves position within a sheet locally; BookOrbit receives the page number.
 
 Open `.md` or `.markdown` like other supported files. The reader displays headings with a contents tree, emphasis, quotes, ordered/unordered lists, task boxes, tables, fenced code and local illustrations. **F9**, **Space r v**, or the **Source / Formatted** footer button switches between the formatted document and its original source. Both are reading views; the file is not edited.
 
+Write inline math as `$E=mc^2$` or `\(E=mc^2\)`. Use `$$…$$` or `\[…\]` for a display equation, including fractions and matrices. Code spans, fenced examples and prices such as `$10` keep their original spelling. Press **F9** to read or copy the original TeX.
+
 Headings align left and distinguish levels 1–6 with numbers and colors. Code panels show their language; quotes have a side rule, and tables have shaded headers and row separators. Lists retain numbering, bullets and nesting. NOTE/TIP/IMPORTANT/WARNING/CAUTION render as labeled, colored panels. Colors and backgrounds follow the light or dark reading palette. Source view also highlights Markdown; glyph size remains the terminal font size.
 
 Mouse selection, Copy, Search, Translate, Define, highlights, comments, bookmarks and Vim navigation work in both views. Notes keep the same source addresses when switching views, changing width or reopening the file. Formatted copy omits Markdown delimiters, and phrase search crosses inline formatting. Source view copies the original characters. As with other book formats, changing the file externally can change saved passage positions.
