@@ -454,7 +454,6 @@ impl Reader {
         term: &AppTerminal,
         settings: &crate::settings::Settings,
     ) -> io::Result<()> {
-        self.math_rendering = settings.math_rendering;
         let size = term.size()?;
         let screen = Rect::new(0, 0, size.width, size.height);
         let (_, reading_frame, _) = self.reading_panes(screen);
@@ -2171,6 +2170,7 @@ pub fn read_server(
                     )?;
                 }
                 let new = crate::settings::book::BookSettings::effective(state.as_ref())?;
+                reader.math_rendering = new.math_rendering;
                 if old.pagination_mode != new.pagination_mode {
                     reader.pager.set_pagination_mode(new.pagination_mode);
                     reader.flash_chapter_position();

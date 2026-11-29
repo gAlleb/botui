@@ -129,7 +129,36 @@ def check_formula(binary, kind):
             print('PASS Sixel', kind, 'partial denominator selection, copy, Vim and search', flush=True)
 
 
+def check_formula_settings(binary):
+    with tempfile.TemporaryDirectory(prefix='botui-formula-settings-') as temp:
+        root = Path(temp)
+        (root / 'botui').mkdir()
+        (root / 'botui/config.toml').write_text('math_rendering="text"\n')
+        book = root / 'Formula.md'
+        book.write_text(r'$$\frac{71}{293}$$' + '\n')
+        with sixel_terminal(binary, book, root) as (collect, send):
+            assert not SIXEL.search(collect())
+
+            def select(option_keys):
+                send(b'\x1bOQ')  # F2, then Reader
+                settings = send(b'\x1b[C')
+                label = settings.index(b'Display formulas')
+                row, col = re.findall(rb'\x1b\[(\d+);(\d+)H', settings[:label])[-1]
+                mouse = b'\x1b[<0;' + col + b';' + row
+                picker = send(mouse + b'M' + mouse + b'm')
+                assert b'Graphics' in picker and b'Back' in picker
+                send(option_keys + b'\r')
+
+            select(b'jj')  # Inherited Text → Graphics
+            assert SIXEL.search(send(b'\x1b', image=True))
+            select(b'j')  # Graphics → Text
+            text = send(b'\x1b')
+            assert b'293' in text and not SIXEL.search(text), 'F2 did not restore the text formula'
+            print('PASS F2 changes the visible formula between text and graphics without reopening', flush=True)
+
+
 if __name__ == '__main__':
     binary=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else ROOT/'target/debug/botui'
     for comic in (False, True): check(binary,comic)
     for kind in ('epub', 'epub-tex', 'md'): check_formula(binary, kind)
+    check_formula_settings(binary)
