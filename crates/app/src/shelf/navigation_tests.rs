@@ -36,6 +36,19 @@ fn page(number: u32, titles: &[&str]) -> BooksPage {
 }
 
 #[test]
+fn retry_key_clears_the_failed_catalog_page_for_reloading() {
+    let mut shelf = Shelf::new(String::new(), String::new());
+    shelf.complete(Loaded::Books(Scope::All, page(0, &["Book A", "Book B"])));
+    for key in ['r', 'R'] {
+        shelf.current_mut().tail_error = true;
+        shelf.notice = Some("R to retry".into());
+        assert!(press(&mut shelf, KeyCode::Char(key)).is_none());
+        assert!(!shelf.current().tail_error);
+        assert!(shelf.notice.is_none());
+    }
+}
+
+#[test]
 fn q_returns_from_book_card_to_selected_shelf_before_home() {
     let mut shelf = Shelf::new(String::new(), String::new());
     shelf.complete(Loaded::Books(Scope::All, page(1, &["Book C", "Book D"])));

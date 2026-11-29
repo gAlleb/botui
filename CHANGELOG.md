@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Accept the displayed R shortcut to retry loading the next page of a catalog.
+
 - Show the Back (Q) and Local library (O) shortcuts on catalog shelves and book cards.
 
 - Preserve prices and inline code containing dollar signs on the same Markdown line. A malformed TeX delimiter can be followed by a working formula in the same paragraph.

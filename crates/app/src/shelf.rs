@@ -1842,7 +1842,7 @@ impl Shelf {
                 }
                 KeyCode::Char('o' | 'O') => Some(Command::Local),
                 KeyCode::Enter | KeyCode::Right => self.current().action(),
-                KeyCode::Char('r') if self.current().tail_error => {
+                KeyCode::Char('r' | 'R') if self.current().tail_error => {
                     self.current_mut().tail_error = false;
                     self.notice = None;
                     None
