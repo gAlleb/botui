@@ -455,13 +455,14 @@ impl Text {
         }
     }
     fn trim_cache(&mut self) {
-        // Only the current viewport and a small neighbourhood remain resident.
+        // Copy and Vim reselect need every visited page in their ranges.
         if self.cache.len() > 8 {
-            let visible: Vec<_> = self.views.iter().map(|v| v.page).collect();
+            let active = self.ends();
+            let selected = [active, self.previous]
+                .map(|ends| ends.map(|(a, b)| a.page.min(b.page)..=a.page.max(b.page)));
             self.cache.retain(|p, _| {
-                visible.contains(p)
-                    || self.start.is_some_and(|a| a.page == *p)
-                    || self.cursor.is_some_and(|a| a.page == *p)
+                self.views.iter().any(|v| v.page == *p)
+                    || selected.iter().flatten().any(|range| range.contains(p))
                     || self.search_at.is_some_and(|(a, _)| a.page == *p)
             });
         }
@@ -576,6 +577,9 @@ impl Text {
         let mut regions = Vec::new();
         for page in a.page..=b.page {
             let text = self.cache.get(&page)?.as_ref().ok()?;
+            if page != a.page && page != b.page && text.units().is_empty() {
+                continue;
+            }
             let first = if page == a.page { a.index } else { 0 };
             let last = if page == b.page {
                 b.index
@@ -1615,6 +1619,32 @@ mod tests {
         let hit = text.hit(Position::new(45, 8).into(), false).unwrap();
         assert_eq!(hit, WordAt { page: 8, index: 1 });
     }
+    #[test]
+    fn long_pdf_selection_survives_cache_eviction_and_blank_pages_in_both_directions() {
+        let mut text = Text::new(None);
+        let first = WordAt { page: 2, index: 0 };
+        let last = WordAt { page: 11, index: 0 };
+        for n in 1..=12 {
+            let content = if n == 5 {
+                PageText::default()
+            } else {
+                page(&n.to_string())
+            };
+            text.cache.insert(n, Ok(content));
+        }
+        text.start = Some(last);
+        text.cursor = Some(first);
+        text.trim_cache();
+        let expected = "2\n\n3\n\n4\n\n6\n\n7\n\n8\n\n9\n\n10\n\n11";
+        assert_eq!(text.selection().unwrap().1, expected);
+        assert!(!text.cache.contains_key(&1) && !text.cache.contains_key(&12));
+        text.previous = Some((first, last));
+        text.clear();
+        text.trim_cache();
+        text.vim(crate::vim::Edit::Reselect);
+        assert_eq!(text.selection().unwrap().1, expected);
+    }
+
     #[test]
     fn highlighted_page_has_separate_identity_and_preserves_page_geometry() {
         use ratatui::{Terminal, backend::TestBackend};

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep long PDF text selections available for copying and Vim reselect, including passages that span a blank sheet.
+
 - Copy complete native MathML radicals and nested fractions with their operators and grouping.
 
 - Choose automatic, graphical or text display formulas in Reader settings, globally or for one EPUB or Markdown edition.
