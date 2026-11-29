@@ -14,7 +14,7 @@
 
 - Keep Markdown links, emphasis and inline code between prices when the same paragraph also contains dollar-delimited math.
 
-- Keep reading and keyboard input responsive at the first display equation while waiting for the terminal to report its graphics support.
+- Keep reading and keyboard input responsive at the first display equation while waiting for the terminal to report its graphics support. A resize during the query uses the new cell dimensions for the formula.
 
 - Preserve stacked MathML operands with a zero-width fraction bar in both text and graphical views. Copying a whole stack retains its vertical arrangement in TeX.
 

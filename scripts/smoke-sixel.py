@@ -11,7 +11,7 @@ RASTERS = re.compile(rb'\x1bP[^q\x1b]*q([^\x1b]*)\x1b\\')
 
 
 @contextmanager
-def sixel_terminal(binary, book, root, isolate_clipboard=False, keys_during_query=None):
+def sixel_terminal(binary, book, root, isolate_clipboard=False, keys_during_query=None, resize_during_query=False):
     env = dict(os.environ, XDG_CONFIG_HOME=str(root), XDG_STATE_HOME=str(root), XDG_CACHE_HOME=str(root), TERM='foot')
     if isolate_clipboard:
         env["PATH"] = ""  # Capture OSC 52 in this private PTY.
@@ -35,6 +35,11 @@ def sixel_terminal(binary, book, root, isolate_clipboard=False, keys_during_quer
                     if b'\x1b[5n' in query: os.write(terminal,b'\x1b[6;20;10t\x1b[0n')
                 elif not injected and b'\x1b[5n' in query:
                     injected = True
+                    if resize_during_query:
+                        # New grid/pixel dimensions include padding, so the
+                        # original query's 10×20 cell metrics cannot be reused.
+                        geometry = struct.pack('HHHH', 38, 132, 132 * 14 + 1, 38 * 24)
+                        fcntl.ioctl(terminal, termios.TIOCSWINSZ, geometry)
                     os.write(terminal, keys_during_query)
                 if until and until in data:
                     return bytes(data)
@@ -42,7 +47,7 @@ def sixel_terminal(binary, book, root, isolate_clipboard=False, keys_during_quer
             elif not until and data.rfind(b'\x1b[?2026l') > data.rfind(b'\x1b[?2026h') and time.monotonic()-last > .25 and (not image or SIXEL.search(data)):
                 return bytes(data)
         raise AssertionError('Sixel frame did not finish')
-    def send(keys, image=False): os.write(terminal,keys);return collect(image=image)
+    def send(keys, image=False, until=None): os.write(terminal,keys);return collect(image=image, until=until)
     try:
         yield collect, send
     finally:
@@ -137,18 +142,24 @@ def check_formula(binary, kind):
             print('PASS Sixel', kind, 'partial denominator selection, copy, Vim and search', flush=True)
 
 
-def check_delayed_graphics_reply(binary):
+def check_delayed_graphics_reply(binary, resize=False):
     with tempfile.TemporaryDirectory(prefix='botui-delayed-graphics-') as temp:
         root = Path(temp)
         book = root / 'Formula.md'
         book.write_text(r'$$\frac{71}{293}$$' + '\n')
-        with sixel_terminal(binary, book, root, keys_during_query=b'\x1bOP') as (collect, send):
+        with sixel_terminal(binary, book, root, keys_during_query=b'\x1bOP', resize_during_query=resize) as (collect, send):
             # Open F1 while the terminal is still silent. Only *after* seeing
             # the guide do we answer the pending query and return to the book.
             collect(until=b'Find a key or action')
-            restored = send(b'\x1b[?62;4c\x1b[6;20;10t\x1b[0n\x1b', image=True)
+            reply_and_close = b'\x1b[?62;4c\x1b[6;20;10t\x1b[0n\x1b'
+            if resize:
+                send(reply_and_close, until=b'\x1b[5n')
+                restored = send(b'\x1b[?62;4c\x1b[6;24;14t\x1b[0n', image=True)
+            else:
+                restored = send(reply_and_close, image=True)
             assert RASTERS.search(restored), 'Delayed reply did not enable the formula image'
-            print('PASS input opens F1 during the graphics query and a late reply renders the formula', flush=True)
+            print('PASS input opens F1 during the graphics query and a late reply renders the formula',
+                  '(resized)' if resize else '(original size)', flush=True)
 
 
 def check_formula_settings(binary):
@@ -185,3 +196,4 @@ if __name__ == '__main__':
     for kind in ('epub', 'epub-tex', 'md'): check_formula(binary, kind)
     check_formula_settings(binary)
     check_delayed_graphics_reply(binary)
+    check_delayed_graphics_reply(binary, resize=True)

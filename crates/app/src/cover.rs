@@ -59,12 +59,17 @@ pub(crate) fn graphics_if_ready() -> Option<Picker> {
 
 fn picker(wait: bool) -> Option<Picker> {
     GRAPHICS.with_borrow_mut(|cache| {
-        if cache.picker.is_none() {
+        while cache.picker.is_none() {
             if !cache.probing {
                 cache.grid = cell_metrics();
             }
             cache.picker = detect(wait);
             cache.probing = cache.picker.is_none();
+            if cache.probing {
+                return None;
+            }
+            // A resize can be consumed while this query is in flight.
+            cache.refresh_grid();
         }
         cache.picker.clone()
     })
@@ -80,16 +85,20 @@ pub(crate) fn sixel_active() -> bool {
 }
 
 pub(crate) fn resized() {
-    GRAPHICS.with_borrow_mut(|cache| {
-        if let Some(picker) = &cache.picker
+    GRAPHICS.with_borrow_mut(Graphics::refresh_grid);
+}
+
+impl Graphics {
+    fn refresh_grid(&mut self) {
+        if let Some(picker) = &self.picker
             && picker.protocol_type() != ProtocolType::Halfblocks
             && let Some(current) = cell_metrics()
-            && cache.grid != Some(current)
+            && self.grid != Some(current)
         {
             let font = picker.font_size();
             let measured = Size::new(font.width, font.height);
             if let CellMetrics::Pixels { size, exact: true } = current
-                && matches!(cache.grid, Some(CellMetrics::Pixels { size, .. }) if size == measured)
+                && matches!(self.grid, Some(CellMetrics::Pixels { size, .. }) if size == measured)
                 && !picker.tmux_detected()
                 && !picker
                     .capabilities()
@@ -101,14 +110,15 @@ pub(crate) fn resized() {
                 #[allow(deprecated)] // Keep the negotiated protocol, not the environment guess.
                 let mut resized = Picker::from_fontsize(FontSize::new(size.width, size.height));
                 resized.set_protocol_type(protocol);
-                cache.picker = Some(resized);
-                cache.grid = Some(current);
+                self.picker = Some(resized);
+                self.grid = Some(current);
             } else {
-                cache.picker = None;
+                self.picker = None;
             }
         }
-    });
+    }
 }
+
 fn detect(wait: bool) -> Option<Picker> {
     let term = std::env::var("TERM").unwrap_or_default();
     let brand = std::env::var("TERM_PROGRAM").unwrap_or_default();
