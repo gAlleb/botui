@@ -40,11 +40,29 @@ struct Marked {
 
 #[derive(Default)]
 pub(super) struct Formulas {
+    has_display: bool,
     cache: Option<Covers>,
     visible: Vec<(Rect, HitMap)>,
     selected: HashMap<u64, Marked>,
 }
 impl Formulas {
+    pub fn new(doc: &Document) -> Self {
+        // Markdown swaps its styled chapter when the user toggles source view.
+        // Its retained rendered chapter always describes the edition.
+        let has_display = doc.markdown.as_ref().map_or_else(
+            || {
+                doc.styled
+                    .values()
+                    .any(|chapter| !chapter.formulas.is_empty())
+            },
+            |markdown| !markdown.rendered.formulas.is_empty(),
+        );
+        Self {
+            has_display,
+            ..Self::default()
+        }
+    }
+
     pub fn busy(&self) -> bool {
         self.cache.as_ref().is_some_and(Covers::busy)
     }
@@ -61,6 +79,7 @@ impl Formulas {
         frame: &mut Frame,
         doc: &Document,
         view: &Viewport<'_>,
+        has_equation_rows: bool,
         text: Rect,
         theme: Theme,
         mode: MathRendering,
@@ -69,12 +88,15 @@ impl Formulas {
         search: &Search,
         flash: Option<TextRange>,
     ) {
+        if !self.has_display {
+            return;
+        }
         self.visible.clear();
         if let Some(cache) = &mut self.cache {
             cache.collect();
         }
         // Search and keyboard navigation use the source-addressed terminal layout.
-        if mode == MathRendering::Text || study.normal {
+        if !has_equation_rows || mode == MathRendering::Text || study.normal {
             if let Some(cache) = &mut self.cache {
                 cache.finish_frame();
             }
@@ -490,6 +512,20 @@ mod tests {
                 byte: byte + 1,
             },
         )
+    }
+
+    #[test]
+    fn formula_detection_survives_opening_markdown_in_source_view() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("edition.md");
+        for (contents, expected) in [("# Just prose", false), ("$$\n\\frac{1}{2}\n$$", true)] {
+            std::fs::write(&path, contents).unwrap();
+            let mut doc = botui_formats::open_document(&path).unwrap();
+            assert_eq!(Formulas::new(&doc).has_display, expected);
+            assert!(doc.toggle_markdown());
+            assert!(doc.styled[&0].formulas.is_empty());
+            assert_eq!(Formulas::new(&doc).has_display, expected);
+        }
     }
 
     #[test]

@@ -18,11 +18,11 @@ pub(super) fn marked(el: &scraper::node::Element) -> bool {
             && el.has_class("math", scraper::CaseSensitivity::CaseSensitive)
 }
 
-pub(super) fn convert(dom: &mut Html) {
-    let mut replacements = Vec::new();
-    for el in dom.tree.nodes().filter_map(ElementRef::wrap) {
-        let tag = el.value();
-        let fallback = tag.name() == "annotation"
+/// An element whose text can be converted to presentation MathML.
+pub(super) fn source(el: ElementRef<'_>) -> bool {
+    let tag = el.value();
+    marked(tag)
+        || (tag.name() == "annotation"
             && tag
                 .attr("encoding")
                 .is_some_and(|v| v.eq_ignore_ascii_case("application/x-tex"))
@@ -30,8 +30,14 @@ pub(super) fn convert(dom: &mut Html) {
                 p.value().name() == "semantics"
                     && p.child_elements()
                         .all(|c| matches!(c.value().name(), "annotation" | "annotation-xml"))
-            });
-        if !(marked(tag) || fallback) || el.child_elements().next().is_some() {
+            }))
+}
+
+pub(super) fn convert(dom: &mut Html) {
+    let mut replacements = Vec::new();
+    for el in dom.tree.nodes().filter_map(ElementRef::wrap) {
+        let tag = el.value();
+        if !source(el) || el.child_elements().next().is_some() {
             continue;
         }
         let raw = el.text().collect::<String>();

@@ -128,8 +128,10 @@ pub(super) fn chapter(
     let mut sources = Vec::new();
     let mut inline_code = Vec::new();
     let mut raised_links = Vec::new();
+    let mut has_math = false;
     let links = scraper::Selector::parse("a[href]").unwrap();
     for el in dom.tree.nodes().filter_map(ElementRef::wrap) {
+        has_math = has_math || el.value().name() == "math" || super::tex::source(el);
         if el.value().name() == "code"
             && !el
                 .ancestors()
@@ -231,9 +233,14 @@ pub(super) fn chapter(
         ) || super::tex::marked(e.value())
             || compact_structure(e.value())
     });
-    super::tex::convert(dom);
-    let formulas = super::math_text::display_formulas(dom, &sources);
-    super::math_text::prepare(dom, &mut sources, &mut replacements);
+    let formulas = if has_math {
+        super::tex::convert(dom);
+        let formulas = super::math_text::display_formulas(dom, &sources);
+        super::math_text::prepare(dom, &mut sources, &mut replacements);
+        formulas
+    } else {
+        Default::default()
+    };
     // scraper serializes HTML void elements such as <img> and <br> without
     // XML closing tags. Select the HTML parser even when the root declares XHTML.
     for span in sources.iter().flatten() {

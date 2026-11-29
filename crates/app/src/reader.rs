@@ -357,7 +357,7 @@ impl Reader {
             history: vec![],
             future: vec![],
             source: source.into(),
-            formulas: Default::default(),
+            formulas: formulas::Formulas::new(&doc),
             math_rendering: settings.math_rendering,
             illustrations: None,
             doc: std::sync::Arc::new(doc),
@@ -612,6 +612,7 @@ impl Reader {
             p.collect();
         }
         let mut figures: Vec<VisibleFigure> = Vec::new();
+        let mut has_equation_rows = false;
         for c in 0..view.columns() {
             let x = text
                 .x
@@ -628,6 +629,7 @@ impl Reader {
                     view.width() - line.indent,
                     1,
                 );
+                has_equation_rows |= line.equation.1 != 0;
                 for figure in &line.figures {
                     let image = Rect::new(rect.x.saturating_add(figure.x), rect.y, figure.width, 1)
                         .intersection(rect);
@@ -740,6 +742,7 @@ impl Reader {
             frame,
             &self.doc,
             &view,
+            has_equation_rows,
             text,
             reading_theme,
             self.math_rendering,
