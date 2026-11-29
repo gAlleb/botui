@@ -240,7 +240,14 @@ impl Study {
                         self.extend_drag();
                         Some(Action::Resize)
                     }
-                    MouseEventKind::Up(MouseButton::Left) if self.drag.take().is_some() => {
+                    MouseEventKind::Up(MouseButton::Left) if self.drag.is_some() => {
+                        // A terminal can coalesce the last motion into the release.
+                        let previous = self.pointer.or(self.clicks.map(|(_, pos, _, _)| pos));
+                        if previous != Some(p) {
+                            self.pointer = Some(p);
+                            self.extend_drag();
+                        }
+                        self.drag = None;
                         self.pointer = None;
                         if !self.dragged && self.active_note().is_some() {
                             self.link = None;
@@ -810,6 +817,35 @@ mod tests {
             "two-three"
         );
     }
+    #[test]
+    fn mouse_release_includes_the_last_cell_with_or_without_a_drag_event() {
+        let doc = vim_document(&["293"]);
+        let mut pager = Pager::new(&doc, 10, 4, botui_core::LayoutMode::Single);
+        for intermediate in [None, Some(1)] {
+            let mut study = Study::default();
+            study.map_line(
+                &doc,
+                &pager.viewport_rows().lines(0)[0],
+                Rect::new(0, 0, 3, 1),
+            );
+            let mut mouse = |kind, column| {
+                let event = Event::Mouse(crossterm::event::MouseEvent {
+                    kind,
+                    column,
+                    row: 0,
+                    modifiers: KeyModifiers::NONE,
+                });
+                study.input(&event, &doc, &mut pager, None);
+            };
+            mouse(MouseEventKind::Down(MouseButton::Left), 0);
+            if let Some(cell) = intermediate {
+                mouse(MouseEventKind::Drag(MouseButton::Left), cell);
+            }
+            mouse(MouseEventKind::Up(MouseButton::Left), 2);
+            assert_eq!(doc.text_range(study.selection.unwrap()), "293");
+        }
+    }
+
     #[test]
     fn mouse_click_series_keeps_its_source_across_footer_reflow() {
         use crossterm::event::MouseEvent;
