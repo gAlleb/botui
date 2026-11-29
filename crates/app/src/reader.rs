@@ -2165,7 +2165,7 @@ pub fn read_server(
                         } else {
                             crate::preferences::Open::Settings
                         },
-                        crate::preferences::Context::Text,
+                        crate::preferences::Context::Reader(reader.leader_context()),
                         state.as_ref().map(|s| (s, kind)),
                     )?;
                 }

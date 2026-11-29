@@ -1,5 +1,6 @@
 mod filter;
 use super::{Context, Settings};
+use crate::leader::Context as Keys;
 use crossterm::event::Event;
 use ratatui::{
     Frame,
@@ -30,9 +31,8 @@ pub(super) fn entries(ctx: Context, p: &Settings) -> Vec<Entry> {
         "Space commands · short hint delay, immediate execution".into(),
     ));
     let context = match ctx {
-        Context::Text => crate::leader::Context::Text,
-        Context::Scan => crate::leader::Context::Djvu,
-        _ => crate::leader::Context::Shelf,
+        Context::Reader(keys) => keys,
+        Context::Shelf | Context::Local => Keys::Shelf,
     };
     rows.extend(
         crate::leader::help(context)
@@ -45,7 +45,21 @@ pub(super) fn entries(ctx: Context, p: &Settings) -> Vec<Entry> {
         rows.extend(aliases.map(|(from, to)| key(&from, &to)));
     }
     let mut groups = vec![ctx];
-    for c in [Context::Shelf, Context::Local, Context::Text, Context::Scan] {
+    let text = if context == Keys::Markdown {
+        Keys::Markdown
+    } else {
+        Keys::Text
+    };
+    let fixed = match context {
+        Keys::Djvu | Keys::Images => context,
+        _ => Keys::Pdf,
+    };
+    for c in [
+        Context::Shelf,
+        Context::Local,
+        Context::Reader(text),
+        Context::Reader(fixed),
+    ] {
         if c != ctx {
             groups.push(c)
         }
@@ -56,150 +70,223 @@ pub(super) fn entries(ctx: Context, p: &Settings) -> Vec<Entry> {
                 "BookOrbit & catalogs",
                 &[
                     (
+                        "L / B / P",
+                        "Main menu · Local library / BookOrbit / OPDS catalog",
+                    ),
+                    ("D / O", "Main menu · BookOrbit downloads / OPDS downloads"),
+                    (
+                        "A / C",
+                        "Main menu · Highlights & notes / change signed-in account",
+                    ),
+                    ("Q / Esc", "Go back in a catalog or quit from the main menu"),
+                    ("O", "Open the local library from a catalog"),
+                    ("M / Ctrl+Q", "Return to the main menu / quit BOTUI"),
+                    (
+                        "Enter / click",
+                        "Open the selected feed, book card or edition",
+                    ),
+                    (
+                        "R / D",
+                        "Selected edition · Read (download if needed) / save offline",
+                    ),
+                    ("Q / Esc", "Cancel a download in progress"),
+                    ("O", "Cancel a download and open the local library"),
+                    (
                         "0…7",
-                        "Dashboard, books, reading, recent, libraries, collections, authors, series",
+                        "BookOrbit · Dashboard, books, reading, recent, libraries, collections, authors, series",
                     ),
+                    ("Tab / Shift+Tab", "BookOrbit · Next / previous tab"),
+                    ("/", "Search BookOrbit or an OPDS feed that offers search"),
                     (
-                        "/",
-                        "BookOrbit: type to filter books, authors or series · Enter opens",
+                        "F6",
+                        "Focus the BookOrbit sidebar · ←/→ fold or expand groups",
                     ),
+                    ("PgUp / PgDn", "Move one screen up / down the shelf"),
+                    ("Home / End", "Select the first / last loaded item"),
                     ("V / U / F", "Grid or list / borders / background"),
-                    ("Enter / click", "Open the selected item"),
-                    ("F6", "Focus navigation; ←/→ fold or expand groups"),
+                    ("C", "Open the book cover in an image viewer"),
                     (
-                        "Q / Esc",
-                        "Back to the previous screen; Q on the start screen quits",
+                        "I / H",
+                        "BookOrbit card · Synopsis / pause or resume reading",
                     ),
-                    ("PgUp/PgDn", "Move through the shelf"),
                     (
-                        "C",
-                        "Open the cover in your image viewer from the book card",
+                        "X",
+                        "BookOrbit card · Reset reading state after confirmation",
                     ),
-                    ("D", "Save the selected file offline"),
+                    ("L / B", "BookOrbit card · Reading log / related books"),
                     (
                         "A / N",
-                        "Book card: manage collections / Collections: create one",
+                        "BookOrbit · Manage book collections / create a collection",
                     ),
-                    (
-                        "Del",
-                        "Delete your selected collection or remove a downloaded copy",
-                    ),
-                    ("L / B", "Reading log / related books on the book card"),
+                    ("Del", "Delete your selected BookOrbit collection"),
                 ],
             ),
             Context::Local => (
                 "Local library",
                 &[
+                    ("M / Ctrl+Q", "Return to the main menu / quit BOTUI"),
                     (
                         "Q / Esc",
-                        "Back to the folder, then its parents; leave at the library root",
+                        "Return to folders, go up one level, or leave at the root",
                     ),
-                    ("F6", "Focus the folder tree or return to the books"),
-                    (
-                        "← / →",
-                        "Collapse / expand the focused folder; Enter opens it",
-                    ),
-                    ("P / R", "Choose a folder / use this folder as the library"),
-                    ("I", "File info and external viewer for PDF or DjVu"),
+                    ("Enter / click", "Open the selected book or folder"),
                     ("1 / 2 / 3", "Folders / currently reading / recently added"),
                     (
+                        "1",
+                        "BookOrbit or OPDS downloads · All books from that source",
+                    ),
+                    (
                         "4 / A",
-                        "Browse local collections / add or remove the selected book",
+                        "Local collections · Browse / add or remove the selected book",
                     ),
                     (
                         "Del",
                         "Delete the open local collection or remove a downloaded copy",
                     ),
-                    ("/", "Live fuzzy search · type to filter, Enter to open"),
+                    (
+                        "/",
+                        "Search the local library or the current download shelf",
+                    ),
+                    ("F6", "Switch focus between the folder tree and the books"),
+                    ("← / →", "Fold / expand the focused folder · Enter opens it"),
+                    (
+                        "P / R",
+                        "Set the library folder by path / use the current folder",
+                    ),
+                    ("I", "Show file information for the selected PDF or DjVu"),
+                    (
+                        "P / X",
+                        "File information · Read in BOTUI / open an external viewer",
+                    ),
+                    ("PgUp / PgDn", "Move one screen up / down the shelf"),
+                    ("Home / End", "Select the first / last item"),
                     ("V / U / F", "Grid or list / borders / background"),
                 ],
             ),
-            Context::Text => (
+            Context::Reader(Keys::Text | Keys::Markdown) => (
                 "EPUB, FB2 & Markdown · reading without cursor",
                 &[
                     ("Q", "Close book and return to its source"),
-                    ("← / → · PgUp / PgDn", "Previous / next page"),
+                    ("← / h / PgUp", "Previous page"),
+                    ("→ / l / PgDn", "Next page"),
                     (
-                        "h j k l / arrows",
-                        "Navigate; scroll mode moves through text",
+                        "↑ k / ↓ j",
+                        "Scroll one line in Scroll or turn a page in Single and Spread",
                     ),
                     ("Mouse wheel", "Scroll; F2 → Reader sets lines per tick"),
                     (
                         "1 / 2 / 3",
                         "Single page / two-page spread / continuous scroll",
                     ),
-                    ("n,F3 / N,F4 / F5", "Next / previous match / search results"),
+                    ("n / F3", "Next search match"),
+                    ("N / F4 / Shift+F3", "Previous search match"),
+                    ("F5", "Reopen search results"),
+                    (
+                        "F9",
+                        "Markdown: switch between the formatted document and its source",
+                    ),
                     (
                         "Esc in reading",
-                        "Hide search highlight; otherwise open reading menu",
+                        "Clear the selection or cursor, then hide search highlighting or open the reading menu",
                     ),
                     (
                         "Mouse",
                         "Click: cursor; drag: select; double/triple click: word/paragraph",
                     ),
-                    ("Ctrl+C", "Copy mouse selection"),
+                    (
+                        "Ctrl+C",
+                        "Copy the selection, active highlight or current paragraph",
+                    ),
                     (
                         "Right click",
                         "Word/selection: Copy, Highlight, Search, Translate, Define, Add note",
                     ),
-                    ("Tab", "Focus contents when visible"),
+                    ("Tab", "Switch focus between the book and visible contents"),
+                    (
+                        "← → / Enter",
+                        "In contents, fold or expand a section / open the selected entry",
+                    ),
                     (
                         "Esc / Enter",
                         "Return from an in-book link / keep reading there",
                     ),
-                    (
-                        "Space",
-                        "Commands below; letters such as v or t have no reading action",
-                    ),
+                    ("Space", "Open the command menu"),
                 ],
             ),
-            Context::Scan => (
-                "PDF, DjVu & comics · reading without cursor",
+            Context::Reader(_) => (
+                if c != ctx {
+                    "PDF, DjVu & comics · reading without cursor"
+                } else {
+                    match context {
+                        Keys::Pdf => "PDF · reading without cursor",
+                        Keys::Djvu => "DjVu · reading",
+                        _ => "Comics & image-only EPUB · reading",
+                    }
+                },
                 &[
-                    ("Q", "Close book and return to its source"),
-                    ("Ctrl+P / Space P", "Print the whole PDF (PDF only)"),
+                    ("Q / q", "Close book and return to its source"),
                     (
                         "← / → · PgUp / PgDn",
-                        "Navigate pages; arrows pan a zoomed page",
+                        "Navigate pages; arrows pan a zoomed page in Single or Spread",
                     ),
+                    ("↑ / ↓ · k / j", "Scroll by line in continuous mode"),
                     ("Home / End", "First / last page"),
-                    (
-                        "F8 / Ctrl+left click",
-                        "Local PDF: find the LaTeX source with SyncTeX",
-                    ),
                     ("+ / = / −", "Zoom in / zoom in / zoom out"),
-                    ("Mouse wheel", "Scroll; F2 → Reader sets lines per tick"),
                     (
-                        "Right click",
-                        "PDF text actions; Go to source when local SyncTeX data is available",
+                        "Mouse wheel",
+                        "Scroll by the configured lines per tick in Scroll. Turn pages or pan in Single and Spread.",
                     ),
                     (
                         "1 / 2 / 3",
                         "Single page / two-page spread / continuous scroll",
                     ),
-                    ("Tab; ← / →", "Focus contents; fold / expand a section"),
-                    ("n,F3 / N,F4 / F5", "Next / previous match / results"),
                     (
-                        "Esc in reading",
-                        "Hide search highlight; otherwise open reading menu",
+                        "Tab · ↑ / ↓ · Enter",
+                        "Focus visible contents, choose an entry, open its page",
                     ),
-                    (
-                        "Mouse drag / Ctrl+C",
-                        "Select / copy PDF text (text layer required; no OCR)",
-                    ),
-                    ("Space t", "PDF colors; comics: background only"),
-                    ("Space", "Commands below; v/V select only in Vim mode"),
+                    ("← / → in contents", "Fold / expand a section"),
                 ],
             ),
         };
         rows.push(Entry::Section(name.into()));
         rows.extend(keys.iter().map(|(k, v)| key(k, v)));
-        if c != ctx && matches!(c, Context::Text | Context::Scan) {
-            let context = if c == Context::Text {
-                crate::leader::Context::Text
-            } else {
-                crate::leader::Context::Djvu
-            };
+        if let Context::Reader(Keys::Pdf | Keys::Djvu) = c {
+            rows.push(key(
+                "n,F3 / N,F4 / F5",
+                "PDF or DjVu with embedded text: next match / previous match / results",
+            ));
+        }
+        if c == Context::Reader(Keys::Pdf) {
+            for (keys, action) in [
+                ("Ctrl+P", "Print the whole PDF"),
+                (
+                    "F8 / Ctrl+left click",
+                    "Local PDF: find the LaTeX source with SyncTeX",
+                ),
+                (
+                    "Click / drag / triple click",
+                    "PDF text: select a word / range / text block",
+                ),
+                ("Ctrl+C", "Copy the PDF text selection"),
+                (
+                    "Click link / Enter",
+                    "Follow a PDF link with the mouse or under the Vim cursor",
+                ),
+                (
+                    "Right click",
+                    "Copy, highlight, search, translate, define or add a note. Local SyncTeX also offers Go to source.",
+                ),
+                (
+                    "Esc in reading",
+                    "Hide the PDF search highlight or open the reading menu",
+                ),
+            ] {
+                rows.push(key(keys, action));
+            }
+        }
+        if c != ctx
+            && let Context::Reader(context) = c
+        {
             rows.extend(
                 crate::leader::help(context)
                     .into_iter()
@@ -208,7 +295,9 @@ pub(super) fn entries(ctx: Context, p: &Settings) -> Vec<Entry> {
         }
     }
     {
-        rows.push(Entry::Section("Vim · enable / disable with Space c".into()));
+        rows.push(Entry::Section(
+            "Vim · Space c in text books and PDFs with text".into(),
+        ));
         for (k, v) in [
             ("v / V", "Visual selection / logical line"),
             (
@@ -219,9 +308,13 @@ pub(super) fn entries(ctx: Context, p: &Settings) -> Vec<Entry> {
                 "Esc",
                 "Clear selection / pending command; in idle Normal return to reading",
             ),
-            ("h j k l", "Move cursor; j/k follow visible text lines"),
+            (
+                "h j k l / arrows",
+                "Move the cursor; j/k follow visible text lines",
+            ),
             ("{ / }", "Previous / next paragraph (PDF: text block)"),
             ("w b e / 0 ^ $", "Words / logical line edges"),
+            ("Home / End", "Move to the start / end of the logical line"),
             (
                 "W B E",
                 "Next / previous / end of whitespace-separated WORD",
@@ -231,12 +324,12 @@ pub(super) fn entries(ctx: Context, p: &Settings) -> Vec<Entry> {
                 "Find on this line; t/T stop before/after the character",
             ),
             ("; / ,", "Repeat character search / reverse direction"),
-            (
-                "gj gk / g0 g$",
-                "Wrapped screen lines / their edges (EPUB & FB2)",
-            ),
+            ("gj gk / g0 g$", "Move by visible rows / to their edges"),
             ("gg / G", "Start / end (PDF: current page)"),
-            ("yiw / yaw / yip", "Copy word / word with space / paragraph"),
+            (
+                "yiw / yaw / yip yap",
+                "Copy word / word with space / paragraph",
+            ),
             ("yiW / yaW", "Copy WORD / WORD with adjacent space"),
             ("yf… yt… yF… yT…", "Copy through a character motion"),
             (
@@ -249,15 +342,15 @@ pub(super) fn entries(ctx: Context, p: &Settings) -> Vec<Entry> {
             ),
             ("3yw / y3w", "Copy three words"),
             (
-                "viw / vip / gv",
-                "Select word / paragraph / previous selection",
+                "viw / vaw / vip vap / gv",
+                "Select word / word with space / paragraph / previous selection",
             ),
             (
                 "/ ? / n N",
                 "Search forward / backward; next / previous match",
             ),
             ("ma / 'a / `a", "Set named mark a / return to it"),
-            ("Ctrl+O / Ctrl+I", "Jump back / forward"),
+            ("Ctrl+O / Ctrl+I or Tab", "Jump back / forward"),
             ("K", "Dictionary for word or selection"),
         ] {
             rows.push(key(k, v));
@@ -281,12 +374,41 @@ pub(super) fn entries(ctx: Context, p: &Settings) -> Vec<Entry> {
             "P L S Y N",
             "Lookup result: provider / target language / source language / copy / note",
         ),
-        ("[ ] / { }", "Page layout panel: width / column gap"),
+        (
+            "Tab / Ctrl+U",
+            "Text search: switch between exact phrase and any whole word / clear the query",
+        ),
+        (
+            "↑ ↓ / Enter",
+            "Text search: preview matches / open the selected passage",
+        ),
+        (
+            "Arrows / PgUp PgDn / Home End",
+            "Table viewer: pan / scroll a page / jump to the first or last row",
+        ),
+        (
+            "+ = / - / arrows / o",
+            "Illustration viewer: zoom in / zoom out / pan when zoomed / open externally",
+        ),
+        ("1 / 2 / 3", "Page layout: single page / spread / scroll"),
+        (
+            "F / A / H",
+            "Text layout: full width / alignment / hyphenation (H in EPUB and FB2)",
+        ),
+        (
+            "+ = → / − ← / 0",
+            "Fixed page zoom panel: zoom in / zoom out / fit page (fit width in Scroll)",
+        ),
+        (
+            "[ ]",
+            "Fixed page zoom panel: gap between facing pages or vertical gap in Scroll",
+        ),
+        ("[ ] / { }", "Page layout: change text width / column gap"),
     ] {
         rows.push(key(k, v));
     }
     if !p.keys.is_empty() {
-        rows.push(Entry::Section("Your EPUB / FB2 overrides".into()));
+        rows.push(Entry::Section("Your text reader bindings".into()));
         rows.extend(p.keys.iter().map(|(k, action)| key(&k.to_string(), action)));
     }
     rows
@@ -461,7 +583,7 @@ impl Guide {
             let mut hit = Rect::default();
             if rail > 0 && i + 2 < usize::from(area.height) {
                 hit = Rect::new(area.x + 1, area.y + i as u16 + 2, rail - 4, 1);
-                let label = if label == "Your EPUB / FB2 overrides" {
+                let label = if label == "Your text reader bindings" {
                     "Your bindings"
                 } else {
                     label
@@ -521,4 +643,50 @@ fn cap_style() -> Style {
         .fg(fg)
         .bg(Color::Rgb(tint(r, ar), tint(g, ag), tint(b, ab)))
         .bold()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn space_reference_matches_the_open_format_and_its_supported_actions() {
+        for format in [
+            Keys::Pdf,
+            Keys::Djvu,
+            Keys::Images,
+            Keys::Markdown,
+            Keys::Text,
+        ] {
+            let guide = entries(Context::Reader(format), &Settings::default());
+            let reference: Vec<_> = guide
+                .iter()
+                .skip_while(
+                    |e| !matches!(e, Entry::Section(title) if title.starts_with("Space commands")),
+                )
+                .skip(1)
+                .take_while(|e| matches!(e, Entry::Key(..)))
+                .filter_map(|e| match e {
+                    Entry::Key(keys, action) => Some((keys.clone(), action.clone())),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(reference, crate::leader::help(format));
+            let has = |binding: &str| reference.iter().any(|(k, _)| k == binding);
+            let selectable = matches!(format, Keys::Pdf | Keys::Text | Keys::Markdown);
+            for action in [
+                "Space c",
+                "Space a n",
+                "Space a h",
+                "Space a y",
+                "Space d d",
+            ] {
+                assert_eq!(has(action), selectable, "{action}");
+            }
+            assert_eq!(has("Space P"), format == Keys::Pdf);
+            assert_eq!(has("Space f"), format != Keys::Images);
+            assert_eq!(has("Space r v"), format == Keys::Markdown);
+            assert!(has("Space l w"));
+        }
+    }
 }

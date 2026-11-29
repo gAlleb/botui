@@ -24,21 +24,26 @@ def check(tmp):
             t.keys(key)
             t.see('Keyboard shortcuts')
             t.keys('Escape')
-        t.click(help_button, t.see(home_footer));guide=t.see('Open the selected item')
-        aligned=[next(row.index(label) for row in guide.splitlines() if label in row) for label in ('Open settings','Back / close a panel','Open the selected item')]
+        t.click(help_button, t.see(home_footer));guide=t.see('Main menu · Local library')
+        aligned=[next(row.index(label) for row in guide.splitlines() if label in row) for label in ('Open settings','Back / close a panel','Main menu · Local library')]
         assert len(set(aligned))==1,aligned
-        assert 'series' in guide and 'Sections' in guide
+        assert 'BookOrbit & catalogs' in guide and 'Sections' in guide
+        t.keys('/');t.type('local library from a catalog')
+        shortcut = t.see('1 match')
+        assert re.search(r'\bO\s+Open the local library from a catalog', shortcut), shortcut
+        t.keys('Escape');guide=t.see('Main menu · Local library')
         # Click the wide index and navigate back by section without losing the Keys tab.
         t.click('PDF, DjVu & comics', guide)
         pdf = t.see('Navigate pages; arrows pan')
         assert '▸ PDF, DjVu & comics' in pdf
         t.keys('[')
-        t.see('Navigate; scroll mode')
+        t.see('Scroll one line in Scroll')
         t.keys(']')
         t.see('Navigate pages; arrows pan')
         t.run('resize-window','-t','shelf','-x','42','-y','14')
         t.keys('End')
-        tail=t.see('column gap')
+        tail=t.wait('The last panel shortcut wraps in the narrow window', lambda f:
+                    'column gap' in ' '.join(row.strip(' │') for row in f.splitlines()))
         assert 'Page layout' in tail
         assert '▸ PDF, DjVu & comics' not in tail
         t.keys('Home');t.see('Open settings')

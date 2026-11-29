@@ -1620,7 +1620,7 @@ pub(super) fn read_pages(
                     } else {
                         crate::preferences::Open::Help
                     },
-                    crate::preferences::Context::Scan,
+                    crate::preferences::Context::Reader(leader_context),
                     store.as_ref().map(|s| {
                         (
                             s,

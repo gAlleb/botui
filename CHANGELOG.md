@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show keyboard help for the current document format and distinguish catalog, local-library and book-card shortcuts in F1.
+
 - Accept the displayed R shortcut to retry loading the next page of a catalog.
 
 - Show the Back (Q) and Local library (O) shortcuts on catalog shelves and book cards.

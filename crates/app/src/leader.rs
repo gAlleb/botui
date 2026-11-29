@@ -225,14 +225,16 @@ fn entries(context: Context, path: &str) -> Vec<Entry> {
     if context == Context::Markdown && path == "reading" {
         items.insert(0, key('v', "Formatted / source", F(9)));
     }
-    if context == Context::Images {
+    if matches!(context, Context::Djvu | Context::Images) {
         if path == "notes" {
-            items.retain(|e| !matches!(e.key, 'n' | 'h' | 'y'));
+            items.retain(|e| !matches!(e.key, 'n' | 'h' | 'y' | 's'));
             if let Some(e) = items.iter_mut().find(|e| e.key == 'a') {
                 e.label = "All page notes";
             }
         } else if path.is_empty() {
-            items.retain(|e| !matches!(e.key, 'c' | 'f' | 'd'));
+            items.retain(|e| {
+                !matches!(e.key, 'c' | 'd') && (e.key != 'f' || context == Context::Djvu)
+            });
         }
     }
     items

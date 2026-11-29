@@ -18,8 +18,7 @@ use std::io;
 pub enum Context {
     Shelf,
     Local,
-    Text,
-    Scan,
+    Reader(crate::leader::Context),
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Open {
@@ -430,7 +429,7 @@ pub fn show_book(
     let mut guide_view = help::Guide::default();
     let mut about_offset = 0usize;
     let mut prefs = Settings::load()?;
-    let book_open = matches!(ctx, Context::Text | Context::Scan);
+    let book_open = matches!(ctx, Context::Reader(_));
     let mut local = crate::settings::book::BookSettings::load(edition.map(|(store, _)| store))?;
     loop {
         let global = rows(tab, &prefs);

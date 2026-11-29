@@ -267,7 +267,7 @@ PDF search highlights each occurrence and brings it into view, including multipl
 | `Esc` | Close panel; editor offers to save/discard unsaved changes |
 | `Ctrl+S / Enter` | Note editor: save / new line; clearing the comment keeps its highlight; no text and no color deletes the annotation |
 | `Tab` or click a color | Note editor: highlight color; ✓ marks the current choice |
-| `[ ] / { }` | Text layout panel: narrow/widen page / decrease/increase column gap |
+| `[ ] / { }` | Text layout panel: widen/narrow page / decrease/increase column gap |
 | `/ / N / H / Y / Del / E` | Annotation list: filter / edit / color / copy / delete / export |
 | `P / L / S / Y / N` | Lookup result: provider / target language / source language / copy / save as note |
 
