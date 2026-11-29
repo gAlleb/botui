@@ -16,6 +16,8 @@ with tempfile.TemporaryDirectory(prefix='botui-markdown-') as tmp:
 
 Alpha **bravo** charlie. Привет мир.
 
+Books cost $5; [magazines](https://example.org/magazines) cost US$9. Formula: $x^2$.
+
 > Quoted wisdom
 
 3. Ordered item
@@ -51,6 +53,10 @@ let answer = 42; // comment
         t.wait('Code panel background',lambda _: '52;60;71' in ansi())
         t.wait('Syntax colors',lambda _: '140;185;255' in ansi() and '235;180;120' in ansi())
         t.wait('Local illustration',lambda _: '20;210;40' in ansi())
+        t.see('Books cost $5; magazines cost US$9. Formula: x².')
+        t.click('magazines', t.see('magazines cost US$9'))
+        t.see('https://example.org/magazines')
+        t.keys('Escape')
         t.click('F9 Source',t.see('F9 Source')); t.see('**bravo**'); t.see('```rust');t.see('| --- | --- |')
         t.click('F9 Formatted',t.see('F9 Formatted')); t.see('Alpha bravo charlie')
         t.keys('Space','r');t.see('Formatted / source'); t.keys('v');t.see('**bravo**')

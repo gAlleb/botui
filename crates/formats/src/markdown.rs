@@ -348,51 +348,86 @@ fn markdown_code(
     out
 }
 
-// CommonMark can pair a price's dollar with one inside a later code sample.
-// Escape just such an opening delimiter for the parser. Record each inserted
-// backslash's input offset so all events still address the original Markdown.
-fn protect_code_dollars(raw: &str, options: Options) -> (Cow<'_, str>, Vec<usize>) {
-    if !raw.contains('$') || !raw.contains('`') {
+// A dollar closing a supposed formula can actually open the next price, or
+// belong to an inline code sample. Quote the ambiguous dollars before parsing
+// so links, emphasis and code between prices retain their CommonMark meaning.
+fn protect_literal_dollars(raw: &str, options: Options) -> (Cow<'_, str>, Vec<usize>) {
+    let has_code = raw.contains('`');
+    if !raw.contains('$') {
         return (Cow::Borrowed(raw), Vec::new());
     }
-    let mut escaped = String::new();
-    let mut inserted = Vec::new();
-    let mut copied = 0;
-    let mut previous = 0;
-    for (event, code) in Parser::new_ext(raw, options - Options::ENABLE_MATH).into_offset_iter() {
-        if !matches!(event, Event::Code(_)) || !raw[code.clone()].contains('$') {
-            continue;
-        }
-        // Parse disjoint slices so a broken first code sample cannot hide a
-        // second price and sample later in the same paragraph.
-        let start = previous;
-        previous = code.end;
-        if !raw[start..code.start].contains('$') {
-            continue;
-        }
-        for (event, span) in Parser::new_ext(&raw[start..code.end], options).into_offset_iter() {
-            let delimiters = match event {
-                Event::InlineMath(_) => 1,
-                Event::DisplayMath(_) => 2,
-                _ => continue,
+    let mut dollars = Vec::new();
+    if raw
+        .as_bytes()
+        .windows(2)
+        .any(|s| s[0] == b'$' && s[1].is_ascii_digit())
+    {
+        for (event, span) in Parser::new_ext(raw, options).into_offset_iter() {
+            let Event::InlineMath(body) = event else {
+                continue;
             };
-            if start + span.start < code.start && start + span.end > code.start {
-                let opener = start + span.start;
-                for at in opener..opener + delimiters {
-                    escaped.push_str(&raw[copied..at]);
-                    inserted.push(escaped.len());
-                    escaped.push('\\');
-                    copied = at;
+            if !raw.as_bytes()[span.start + 1].is_ascii_digit() {
+                continue;
+            }
+            // A closing dollar followed by a digit starts another price. A
+            // currency label like USD$ after inline code can also close a
+            // spurious formula without a second amount.
+            let next_price = raw.as_bytes().get(span.end).is_some_and(u8::is_ascii_digit);
+            let currency_after_code = body.contains('`')
+                && body
+                    .split_ascii_whitespace()
+                    .next_back()
+                    .is_some_and(|word| {
+                        matches!(word.len(), 2 | 3) && word.bytes().all(|b| b.is_ascii_uppercase())
+                    });
+            if next_price || currency_after_code {
+                dollars.extend([span.start, span.end - 1]);
+            }
+        }
+    }
+    if has_code {
+        let mut previous = 0;
+        for (event, code) in Parser::new_ext(raw, options - Options::ENABLE_MATH).into_offset_iter()
+        {
+            if !matches!(event, Event::Code(_)) || !raw[code.clone()].contains('$') {
+                continue;
+            }
+            // Parse disjoint slices so the first broken sample cannot hide a
+            // second price and sample later in the same paragraph.
+            let start = previous;
+            previous = code.end;
+            if !raw[start..code.start].contains('$') {
+                continue;
+            }
+            for (event, span) in Parser::new_ext(&raw[start..code.end], options).into_offset_iter()
+            {
+                let delimiters = match event {
+                    Event::InlineMath(_) => 1,
+                    Event::DisplayMath(_) => 2,
+                    _ => continue,
+                };
+                if start + span.start < code.start && start + span.end > code.start {
+                    let opener = start + span.start;
+                    dollars.extend(opener..opener + delimiters);
                 }
             }
         }
     }
-    if inserted.is_empty() {
-        (Cow::Borrowed(raw), inserted)
-    } else {
-        escaped.push_str(&raw[copied..]);
-        (Cow::Owned(escaped), inserted)
+    if dollars.is_empty() {
+        return (Cow::Borrowed(raw), Vec::new());
     }
+    dollars.sort_unstable();
+    dollars.dedup();
+    let mut escaped = String::with_capacity(raw.len() + dollars.len());
+    let mut copied = 0;
+    for at in &mut dollars {
+        escaped.push_str(&raw[copied..*at]);
+        copied = *at;
+        *at = escaped.len();
+        escaped.push('\\');
+    }
+    escaped.push_str(&raw[copied..]);
+    (Cow::Owned(escaped), dollars)
 }
 
 // CommonMark consumes the backslash in LaTeX's alternate delimiters. Identify
@@ -520,7 +555,7 @@ fn parse(raw: String, fallback: &str) -> Document {
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_GFM
         | Options::ENABLE_MATH;
-    let (protected, inserted) = protect_code_dollars(&raw, options);
+    let (protected, inserted) = protect_literal_dollars(&raw, options);
     let original = |byte| byte - inserted.partition_point(|&at| at < byte);
     let input = math_input(&protected, options);
     let mut has_math = false;
@@ -650,21 +685,6 @@ fn parse(raw: String, fallback: &str) -> Document {
             }
             Event::InlineMath(text) | Event::DisplayMath(text) => {
                 let original = &raw[range.clone()];
-                // A dollar after digits can be the next price in "$10–$20".
-                if !display_math
-                    && original.as_bytes().get(1).is_some_and(u8::is_ascii_digit)
-                    && raw
-                        .as_bytes()
-                        .get(range.end)
-                        .is_some_and(u8::is_ascii_digit)
-                {
-                    let fragment = marked(original, range, &raw, &mut sources, &mut passages, 0);
-                    if let Some((_, _, title)) = &mut heading {
-                        title.push_str(original);
-                    }
-                    events.push(Event::InlineHtml(fragment.into()));
-                    continue;
-                }
                 has_math = true;
                 let display = display_math && !original.starts_with(r"\(");
                 let delimiter = if display_math { 2 } else { 1 };
@@ -902,6 +922,47 @@ Broken \(x_{\) and valid \(b^2\).
                         .union(cells.last().unwrap().source)
                 ),
                 code
+            );
+        }
+    }
+
+    #[test]
+    fn price_ranges_preserve_markdown_and_original_link_and_formula_addresses() {
+        let raw = r"Buy for $5; save 10% on [items](https://example.org/) priced US$9.
+
+Between $5 **net**–$9 and $8 *base*–$10, use $2^3$ and \(x^2\).
+
+Pay $5, see `cost` shown in USD$.
+
+Then $20 `sample`–$25 or $30 with `$var` and $y^2$.";
+        let doc = parse(raw.into(), "prices");
+        let pager = Pager::new(&doc, 100, 60, LayoutMode::Single);
+        let lines = pager.lines(0);
+        let visible = lines
+            .iter()
+            .map(|line| line.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        for expected in [
+            "Buy for $5; save 10% on items priced US$9.",
+            "Between $5 net–$9 and $8 base–$10, use 2³ and x².",
+            "Pay $5, see cost shown in USD$.",
+            "Then $20 sample–$25 or $30 with $var and y².",
+        ] {
+            assert!(visible.contains(expected), "missing {expected}: {visible}");
+        }
+        let link = "[items](https://example.org/)";
+        let at = raw.find(link).unwrap();
+        assert_eq!(doc.references.len(), 1);
+        assert_eq!(doc.references[0].bytes, Some(at..at + link.len()));
+        for word in [
+            "items", "net", "$9", "$10", "cost", "sample", "$var", "2^3", "y^2",
+        ] {
+            let matches = pager.search_index(&doc).matches(word);
+            assert_eq!(
+                matches.first().map(|m| m.anchor.byte),
+                raw.find(word),
+                "{word}"
             );
         }
     }

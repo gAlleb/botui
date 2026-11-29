@@ -12,6 +12,8 @@
 
 - Preserve prices and inline code containing dollar signs on the same Markdown line. A malformed TeX delimiter can be followed by a working formula in the same paragraph.
 
+- Keep Markdown links, emphasis and inline code between prices when the same paragraph also contains dollar-delimited math.
+
 - Preserve stacked MathML operands with a zero-width fraction bar in both text and graphical views. Copying a whole stack retains its vertical arrangement in TeX.
 
 - Apply the display-formula setting as soon as Reader settings close, including when switching back to text in the same book.
