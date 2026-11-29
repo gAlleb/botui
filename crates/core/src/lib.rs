@@ -58,6 +58,8 @@ pub struct Markdown {
     pub source: publisher::Chapter,
     pub show_source: bool,
     pub passages: Vec<publisher::SourceText>,
+    /// Source extent covered by dragging across all visible operands of a TeX expression.
+    pub formula_operands: std::collections::BTreeMap<usize, std::ops::Range<usize>>,
     pub paragraphs: Vec<std::ops::Range<usize>>,
     pub text: String,
     pub mapping: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,

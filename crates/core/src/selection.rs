@@ -139,7 +139,14 @@ impl Document {
                         result.push('\n');
                     }
                 }
-                if let Some(text) = &passage.display {
+                if clipboard
+                    && md
+                        .formula_operands
+                        .get(&passage.start.byte)
+                        .is_some_and(|operands| start <= operands.start && end >= operands.end)
+                {
+                    result.push_str(raw[passage.start.byte..passage.end].trim());
+                } else if let Some(text) = &passage.display {
                     result.push_str(text);
                 } else if let Some(text) = raw.get(start..end) {
                     result.push_str(text);

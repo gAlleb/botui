@@ -5,7 +5,9 @@ use botui_core::{
     publisher::{Chapter, SourceText, Stylesheets},
 };
 use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Event, Options, Parser, Tag, TagEnd, html};
-use std::{fs::File, io::Read, ops::Range, path::Path, sync::Arc};
+use std::{borrow::Cow, fs::File, io::Read, ops::Range, path::Path, sync::Arc};
+
+mod math;
 
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -29,14 +31,13 @@ pub(super) fn open(path: &Path) -> Result<Document> {
     ))
 }
 
-fn marked(
+fn mark_passage(
     text: &str,
     range: Range<usize>,
     raw: &str,
     sources: &mut Vec<Vec<SourceText>>,
     passages: &mut Vec<SourceText>,
-    syntax: u8,
-) -> String {
+) -> usize {
     let source = SourceText {
         start: Anchor {
             block: 0,
@@ -49,6 +50,18 @@ fn marked(
     let id = sources.len();
     sources.push(vec![source.clone()]);
     passages.push(source);
+    id
+}
+
+fn marked(
+    text: &str,
+    range: Range<usize>,
+    raw: &str,
+    sources: &mut Vec<Vec<SourceText>>,
+    passages: &mut Vec<SourceText>,
+    syntax: u8,
+) -> String {
+    let id = mark_passage(text, range, raw, sources, passages);
     format!(
         "<span data-botui-text='{id}' data-botui-syntax='{syntax}'>{}</span>",
         escape(text)
@@ -337,6 +350,87 @@ fn markdown_code(
     out
 }
 
+// CommonMark consumes the backslash in LaTeX's alternate delimiters. Identify
+// paired escapes in prose before the final parse, then let the math parser
+// shield their contents from emphasis, links and other inline markup. Two
+// bytes per delimiter keeps all offsets in the original Markdown coordinate space.
+fn math_input(raw: &str, options: Options) -> Cow<'_, str> {
+    let mut input = Cow::Borrowed(raw);
+    if !(raw.contains(r"\(") || raw.contains(r"\[")) {
+        return input;
+    }
+    let mut candidates = Vec::new();
+    let mut code = false;
+    let mut open = None;
+    let mut block = 0;
+    for (event, range) in Parser::new_ext(raw, options).into_offset_iter() {
+        match event {
+            Event::Start(Tag::CodeBlock(_)) => code = true,
+            Event::End(TagEnd::CodeBlock) => code = false,
+            Event::Text(_)
+                if !code && range.start > 0 && raw.as_bytes()[range.start - 1] == b'\\' =>
+            {
+                let at = range.start - 1;
+                let ch = raw.as_bytes()[range.start];
+                if !matches!(ch, b'(' | b')' | b'[' | b']')
+                    || raw.as_bytes()[..range.start]
+                        .iter()
+                        .rev()
+                        .take_while(|&&c| c == b'\\')
+                        .count()
+                        .is_multiple_of(2)
+                {
+                    continue;
+                }
+                match (ch, open) {
+                    (b'(' | b'[', None) => open = Some((at, ch)),
+                    (b')', Some((start, b'('))) | (b']', Some((start, b'['))) => {
+                        let normalized = input.to_mut();
+                        normalized.replace_range(start..start + 2, "$$");
+                        normalized.replace_range(at..at + 2, "$$");
+                        candidates.push((start..at + 2, block, false));
+                        open = None;
+                    }
+                    _ => (),
+                }
+            }
+            Event::End(
+                TagEnd::Paragraph | TagEnd::Item | TagEnd::Heading(_) | TagEnd::TableCell,
+            ) => {
+                block += 1;
+                open = None;
+            }
+            Event::Code(_) | Event::InlineMath(_) | Event::DisplayMath(_) | Event::Html(_) => {
+                open = None
+            }
+            _ => (),
+        }
+    }
+    // A malformed expression (for example an unclosed TeX brace) or a
+    // neighbouring dollar can prevent the synthetic pair from parsing. Leave
+    // such syntax to CommonMark with its original punctuation.
+    if !candidates.is_empty() {
+        for (event, range) in Parser::new_ext(&input, options).into_offset_iter() {
+            if matches!(event, Event::DisplayMath(_))
+                && let Ok(i) = candidates.binary_search_by_key(&range.start, |(r, _, _)| r.start)
+                && candidates[i].0.end == range.end
+            {
+                candidates[i].2 = true;
+            }
+        }
+        for block in candidates.chunk_by(|a, b| a.1 == b.1) {
+            if block.iter().any(|(_, _, parsed)| !parsed) {
+                for (range, _, _) in block {
+                    for at in [range.start, range.end - 2] {
+                        input.to_mut().replace_range(at..at + 2, &raw[at..at + 2]);
+                    }
+                }
+            }
+        }
+    }
+    input
+}
+
 fn parse(raw: String, fallback: &str) -> Document {
     let mut doc = Document::default();
     let mut sources = Vec::new();
@@ -352,8 +446,11 @@ fn parse(raw: String, fallback: &str) -> Document {
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_GFM;
-    for (event, range) in Parser::new_ext(&raw, options).into_offset_iter() {
+        | Options::ENABLE_GFM
+        | Options::ENABLE_MATH;
+    let input = math_input(&raw, options);
+    let mut has_math = false;
+    for (event, range) in Parser::new_ext(&input, options).into_offset_iter() {
         if matches!(
             &event,
             Event::Start(
@@ -366,6 +463,7 @@ fn parse(raw: String, fallback: &str) -> Document {
         ) {
             paragraphs.push(range.clone());
         }
+        let display_math = matches!(event, Event::DisplayMath(_));
         match event {
             Event::Start(Tag::List(start)) => {
                 lists.push(start);
@@ -475,6 +573,40 @@ fn parse(raw: String, fallback: &str) -> Document {
                 };
                 events.push(Event::InlineHtml(fragment.into()));
             }
+            Event::InlineMath(text) | Event::DisplayMath(text) => {
+                let original = &raw[range.clone()];
+                // A dollar after digits can be the next price in "$10–$20".
+                if !display_math
+                    && original.as_bytes().get(1).is_some_and(u8::is_ascii_digit)
+                    && raw
+                        .as_bytes()
+                        .get(range.end)
+                        .is_some_and(u8::is_ascii_digit)
+                {
+                    let fragment = marked(original, range, &raw, &mut sources, &mut passages, 0);
+                    if let Some((_, _, title)) = &mut heading {
+                        title.push_str(original);
+                    }
+                    events.push(Event::InlineHtml(fragment.into()));
+                    continue;
+                }
+                has_math = true;
+                let display = display_math && !original.starts_with(r"\(");
+                let delimiter = if display_math { 2 } else { 1 };
+                let bytes = range.start + delimiter..range.end - delimiter;
+                if let Some((_, _, title)) = &mut heading {
+                    title.push_str(&text);
+                }
+                let id = mark_passage(&text, bytes, &raw, &mut sources, &mut passages);
+                let class = if display { "display" } else { "inline" };
+                events.push(Event::InlineHtml(
+                    format!(
+                        "<span class='math {class}' data-botui-text='{id}'>{}</span>",
+                        escape(&text)
+                    )
+                    .into(),
+                ));
+            }
             Event::Code(text) => {
                 if let Some((_, _, title)) = &mut heading {
                     title.push_str(&text);
@@ -551,13 +683,21 @@ fn parse(raw: String, fallback: &str) -> Document {
         .replace("<th style=", "<th data-botui-surface='9' style=");
     let style = concat!("<style>", include_str!("markdown.css"), "</style>");
     let sheets = Arc::new(Stylesheets::default());
-    let mut rendered = Chapter::new(
-        1,
-        format!("<!doctype html><html><head>{style}</head><body>{body}</body></html>"),
-        "markdown",
-        sheets.clone(),
-        sources,
-    );
+    let mut html = format!("<!doctype html><html><head>{style}</head><body>{body}</body></html>");
+    let mut replacements = Default::default();
+    let mut formulas = Default::default();
+    let mut formula_operands = Default::default();
+    if has_math {
+        let mut dom = scraper::Html::parse_document(&html);
+        super::tex::convert(&mut dom);
+        formula_operands = math::mark_operands(&mut dom, &mut sources, &raw);
+        formulas = super::math_text::display_formulas(&dom, &sources);
+        super::math_text::prepare(&mut dom, &mut sources, &mut replacements);
+        html = format!("<!doctype html>\n{}", dom.root_element().html());
+    }
+    let mut rendered = Chapter::new(1, html, "markdown", sheets.clone(), sources);
+    rendered.formulas = formulas;
+    rendered.clipboard_replacements = replacements;
     rendered.images = images;
     rendered.preserve_structure = true;
     let mut source_spans = Vec::new();
@@ -594,6 +734,7 @@ fn parse(raw: String, fallback: &str) -> Document {
         source,
         show_source: false,
         passages,
+        formula_operands,
         paragraphs,
         text: String::new(),
         mapping: Vec::new(),
@@ -607,6 +748,142 @@ mod tests {
     use super::*;
     use botui_core::{LayoutMode, Pager, TextRange};
     const SAMPLE: &str = "# Заголовок\n\nТекст **важное слово** и &amp; знак.\n\n> Цитата\n\n- первый\n- [x] готово\n\n| Имя | Число |\n| --- | --- |\n| тест | 42 |\n\n```rust\nlet answer = 42; // comment\n```\n\n![Схема](images/diagram.png)\n";
+    #[test]
+    fn escaped_unmatched_and_code_delimiters_keep_their_source_spelling() {
+        let raw = r"Literal \\(one\\), `\(x\)` and $$z$$.
+
+Malformed \( x_{ \).
+
+Valid \(x^2\).
+
+```latex
+\[ source \]
+```";
+        let parsed = math_input(raw, Options::ENABLE_MATH);
+        assert_eq!(parsed, raw.replace(r"\(x^2\)", "$$x^2$$"));
+    }
+
+    #[test]
+    fn math_uses_ebook_layout_and_original_markdown_addresses() {
+        let raw = r#"Пусть $E=mc^2$ и \( \alpha + \beta \).
+
+$$
+A=\begin{pmatrix} a & b \\ c & d \end{pmatrix}
+$$
+
+\[
+\frac{up}{dn}
+\]
+
+| Formula | Source |
+| --- | --- |
+| $x_1$ | `$x^2$` |
+
+Prices: $10, coffee $5. Range $10–$20.
+
+```latex
+$x^2$ \[ untouched \]
+```
+"#;
+        let mut doc = parse(raw.into(), "math");
+        assert_eq!(doc.styled[&0].formulas.len(), 2);
+        let pager = Pager::new(&doc, 70, 150, LayoutMode::Single);
+        let rows = pager.lines(0);
+        let lines: Vec<_> = rows.iter().map(|row| row.text.trim()).collect();
+        let visible = lines.join("\n");
+        for wanted in [
+            "mc²",
+            "α",
+            "β",
+            "⎛",
+            "⎠",
+            "x₁",
+            "Prices: $10, coffee $5. Range $10–$20.",
+            r"$x^2$ \[ untouched \]",
+        ] {
+            assert!(visible.contains(wanted), "missing {wanted}: {visible}");
+        }
+        assert!(
+            lines
+                .windows(3)
+                .any(|r| r[0] == "up" && r[1].contains('─') && r[2] == "dn"),
+            "{visible}"
+        );
+        let start = raw.find("E=mc^2").unwrap();
+        let formula = TextRange::new(
+            Anchor {
+                block: 0,
+                byte: start,
+            },
+            Anchor {
+                block: 0,
+                byte: start + 6,
+            },
+        );
+        assert!(
+            rows.iter()
+                .flat_map(|r| r.text_cells(&doc))
+                .any(|c| { c.source.start == formula.start && c.source.end.byte == start + 1 })
+        );
+        assert_eq!(doc.clipboard_text(formula), "E=mc^2");
+        let hits = pager.search_index(&doc).matches("E=mc^2");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].anchor, formula.start);
+        doc.toggle_markdown();
+        let pager = Pager::new(&doc, 80, 150, LayoutMode::Single);
+        assert!(
+            pager
+                .lines(0)
+                .iter()
+                .any(|r| r.text.contains(r"$E=mc^2$ и \( \alpha"))
+        );
+    }
+
+    #[test]
+    fn fraction_operands_and_text_copy_share_exact_markdown_offsets() {
+        let raw = "$$\n\\frac{71}{293}\n$$";
+        let doc = parse(raw.into(), "fraction");
+        let range = |s: &str| {
+            let byte = raw.find(s).unwrap();
+            TextRange::new(
+                Anchor { block: 0, byte },
+                Anchor {
+                    block: 0,
+                    byte: byte + s.len(),
+                },
+            )
+        };
+        let formula = doc.styled[&0].formulas.values().next().unwrap();
+        let denominator = formula.tokens.last().unwrap();
+        assert_eq!(denominator.len(), 3);
+        assert_eq!(denominator[1].union(denominator[2]), range("93"));
+        assert_eq!(doc.clipboard_text(range("93")), "93");
+        assert_eq!(doc.clipboard_text(range("71")), "71");
+        let all = range("71").union(range("293"));
+        assert_eq!(doc.clipboard_text(all), r"\frac{71}{293}");
+        assert!(formula.range.contains(range(r"\frac").start));
+        let pager = Pager::new(&doc, 60, 15, LayoutMode::Single);
+        let selected: Vec<_> = pager
+            .lines(0)
+            .iter()
+            .flat_map(|line| line.text_cells(&doc))
+            .filter(|cell| cell.source.intersects(range("93")))
+            .map(|cell| cell.source)
+            .collect();
+        assert_eq!(selected, denominator[1..]);
+        let root = parse(r"$$\sqrt[3]{7}$$".into(), "root");
+        let glyphs: Vec<_> = root.styled[&0]
+            .formulas
+            .values()
+            .next()
+            .unwrap()
+            .tokens
+            .iter()
+            .map(|token| root.clipboard_text(token[0]))
+            .collect();
+        assert_eq!(glyphs, ["7", "3"]);
+    }
+
     #[test]
     fn markdown_hierarchy_panels_and_examples_survive_reflow_and_source_toggle() {
         let raw = "# Level one\n\n## Level two\n\n### Level three\n\n#### Level four\n\n##### Level five\n\n###### Level six\n\n> Quoted **words**\n\n| Name | Value |\n| --- | --- |\n| Answer | 42 |\n\n```markdown\n# Sample heading\n\n**Strong** and `inline`\n```\n\nAfter the panel.\n";

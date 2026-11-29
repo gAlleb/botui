@@ -24,9 +24,27 @@ pub(super) fn display_formulas(
         if serialize(root, sources, &mut markup, &mut tokens, 0, &mut remaining).is_none() {
             continue;
         }
-        let Some(range) = tokens.iter().flatten().copied().reduce(TextRange::union) else {
+        let Some(mut range) = tokens.iter().flatten().copied().reduce(TextRange::union) else {
             continue;
         };
+        // Decorations in a converted TeX formula can retain the address of the
+        // whole expression while its operands carry narrower source ranges.
+        if let Some(span) = root
+            .ancestors()
+            .filter_map(ElementRef::wrap)
+            .find_map(|el| {
+                let owner = el.attr("data-botui-equation")?.parse::<usize>().ok()?;
+                sources.get(owner)?.first()
+            })
+        {
+            range = range.union(TextRange::new(
+                span.start,
+                Anchor {
+                    byte: span.end,
+                    ..span.start
+                },
+            ));
+        }
         let cost = markup.len()
             + tokens
                 .iter()
