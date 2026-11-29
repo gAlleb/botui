@@ -592,61 +592,20 @@ impl Text {
         let mut regions = Vec::new();
         for page in a.page..=b.page {
             let interior = page != a.page && page != b.page;
-            let text = match self.cache.get(&page) {
-                Some(Ok(text)) => text,
-                None if interior && self.empty_pages.contains(&page) => continue,
-                _ => return None,
+            let empty = match self.cache.get(&page) {
+                Some(Ok(text)) => text.units().is_empty() && text.text.is_empty(),
+                None => self.empty_pages.contains(&page),
+                Some(Err(_)) => false,
             };
-            if interior && text.units().is_empty() && text.text.is_empty() {
+            if interior && empty {
                 continue;
             }
-            let first = if page == a.page { a.index } else { 0 };
-            let last = if page == b.page {
-                b.index
-            } else {
-                text.units().len().checked_sub(1)?
-            };
-            let words = text.units().get(first..=last)?;
+            let (excerpt, regions_on_page) = self.selection_on_page(page, include_spaces)?;
             if !quote.is_empty() {
                 quote.push_str("\n\n");
             }
-            quote.push_str(&text.text[words.first()?.bytes.start..words.last()?.bytes.end]);
-            let bytes = words.first()?.bytes.start..words.last()?.bytes.end;
-            // Keep the established word rectangles for complete words. Only
-            // partial words use their measured glyph boxes, so old saved marks
-            // and BookOrbit geometry remain compatible.
-            regions.extend(
-                text.words
-                    .iter()
-                    .filter(|w| w.bytes.start < bytes.end && w.bytes.end > bytes.start)
-                    .filter_map(|w| {
-                        let bounds = if bytes.start <= w.bytes.start && bytes.end >= w.bytes.end {
-                            w.bounds
-                        } else {
-                            words
-                                .iter()
-                                .filter(|c| {
-                                    c.bytes.start < w.bytes.end && c.bytes.end > w.bytes.start
-                                })
-                                .map(|c| c.bounds)
-                                .reduce(|a, b| {
-                                    [
-                                        a[0].min(b[0]),
-                                        a[1].min(b[1]),
-                                        a[2].max(b[2]),
-                                        a[3].max(b[3]),
-                                    ]
-                                })?
-                        };
-                        Some(PdfRegion { page, bounds })
-                    }),
-            );
-            if include_spaces {
-                regions.extend(
-                    text.selected_spaces(bytes)
-                        .map(|bounds| PdfRegion { page, bounds }),
-                );
-            }
+            quote.push_str(excerpt);
+            regions.extend(regions_on_page);
         }
         let range = TextRange::new(
             Anchor {
@@ -659,6 +618,58 @@ impl Text {
             },
         );
         Some((range, quote, regions))
+    }
+    /// This borrows only the requested sheet, even when a drag spans a book.
+    fn selection_on_page(
+        &self,
+        page: u32,
+        include_spaces: bool,
+    ) -> Option<(&str, impl Iterator<Item = PdfRegion> + '_)> {
+        let (a, b) = self.ends()?;
+        if !(a.page..=b.page).contains(&page) {
+            return None;
+        }
+        let text = self.cache.get(&page)?.as_ref().ok()?;
+        let first = if page == a.page { a.index } else { 0 };
+        let last = if page == b.page {
+            b.index
+        } else {
+            text.units().len().checked_sub(1)?
+        };
+        let units = text.units().get(first..=last)?;
+        let start = units.first()?.bytes.start;
+        let end = units.last()?.bytes.end;
+        // Keep the established geometry of complete words. Only the two
+        // endpoints can need the measured bounds of a partial word.
+        let words = text
+            .words
+            .iter()
+            .filter(move |w| w.bytes.start < end && w.bytes.end > start)
+            .filter_map(move |w| {
+                if start <= w.bytes.start && w.bytes.end <= end {
+                    return Some(w.bounds);
+                }
+                units
+                    .iter()
+                    .filter(|c| c.bytes.start < w.bytes.end && c.bytes.end > w.bytes.start)
+                    .map(|c| c.bounds)
+                    .reduce(|a, b| {
+                        [
+                            a[0].min(b[0]),
+                            a[1].min(b[1]),
+                            a[2].max(b[2]),
+                            a[3].max(b[3]),
+                        ]
+                    })
+            });
+        let spaces = include_spaces
+            .then(|| text.selected_spaces(start..end))
+            .into_iter()
+            .flatten();
+        let regions = words
+            .chain(spaces)
+            .map(move |bounds| PdfRegion { page, bounds });
+        Some((text.text.get(start..end)?, regions))
     }
     pub fn active_note(&self) -> Option<&Note> {
         if self.notes.is_empty() {
@@ -1222,7 +1233,6 @@ impl Text {
         visible: impl Iterator<Item = u32>,
         turns: u8,
     ) {
-        let selected = self.selection().map(|(_, _, r)| r).unwrap_or_default();
         let mut next = Vec::new();
         for page in visible {
             let Some(picture) = pages.get(page) else {
@@ -1251,13 +1261,10 @@ impl Text {
                     .filter(|r| r.page == page)
                     .map(|r| (rotate(r.bounds, turns), [250, 204, 21])),
             );
-            if self.enabled {
-                marks.extend(
-                    selected
-                        .iter()
-                        .filter(|r| r.page == page)
-                        .map(|r| (rotate(r.bounds, turns), [160, 185, 255])),
-                );
+            if self.enabled
+                && let Some((_, selected)) = self.selection_on_page(page, true)
+            {
+                marks.extend(selected.map(|r| (rotate(r.bounds, turns), [160, 185, 255])));
             }
             if marks.is_empty() {
                 continue;
@@ -1695,6 +1702,28 @@ mod tests {
         assert!(text.selection().is_none());
     }
 
+    #[test]
+    fn visible_pdf_selection_uses_the_same_boxes_as_the_complete_quote() {
+        let mut text = Text::new(None);
+        for n in 1..=16 {
+            text.cache.insert(n, Ok(page(&format!("sheet {n}"))));
+        }
+        text.start = Some(WordAt { page: 1, index: 0 });
+        text.cursor = Some(WordAt { page: 16, index: 0 });
+        let expected = text
+            .selection()
+            .unwrap()
+            .2
+            .into_iter()
+            .filter(|r| r.page == 10)
+            .collect::<Vec<_>>();
+        // A repaint of sheet ten uses just its local layer.
+        text.cache.retain(|&page, _| page == 10);
+        let (excerpt, visible) = text.selection_on_page(10, true).unwrap();
+        assert_eq!(excerpt, "sheet 10");
+        assert_eq!(visible.collect::<Vec<_>>(), expected);
+        assert!(text.selection().is_none());
+    }
     #[test]
     fn highlighted_page_has_separate_identity_and_preserves_page_geometry() {
         use ratatui::{Terminal, backend::TestBackend};
