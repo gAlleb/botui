@@ -15,12 +15,13 @@ use nix::{
     unistd,
 };
 use ratatui::style::Color;
-use ratatui_image::picker::{Picker, cap_parser::QueryStdioOptions};
+use ratatui_image::picker::Picker;
 use std::{
     cell::{Cell, RefCell},
     fs::File,
     io::{self, IsTerminal, Write},
     os::{fd::AsFd, unix::net::UnixStream},
+    task::Poll,
     thread::LocalKey,
     time::{Duration, Instant},
 };
@@ -38,6 +39,8 @@ struct Input {
     cell_events: usize,
     last_wheel: Option<(MouseEvent, bool)>,
     graphics_requested: bool,
+    query: Option<graphics_probe::Query>,
+    graphics_result: Option<Option<Picker>>,
     escape_deadline: Option<Instant>,
     next_color_query: Option<Instant>,
     unanswered: u8,
@@ -51,18 +54,26 @@ fn with_input<T>(f: impl FnOnce(&mut Input) -> io::Result<T>) -> io::Result<T> {
     })
 }
 
-pub(crate) fn graphics(options: QueryStdioOptions) -> Option<Picker> {
+pub(crate) fn graphics(wait: bool) -> Poll<Option<Picker>> {
     with_input(|input| {
-        input.graphics_requested = true;
-        Ok(graphics_probe::query(
-            input.tty.as_fd(),
-            options,
-            &mut input.replies,
-            |bytes| input.keyboard.feed(bytes),
-        ))
+        if input.graphics_result.is_none() && input.query.is_none() {
+            input.query = graphics_probe::Query::start();
+            if input.query.is_none() {
+                return Ok(Poll::Ready(None));
+            }
+            input.graphics_requested = true;
+        }
+        loop {
+            if let Some(result) = input.graphics_result.take() {
+                return Ok(Poll::Ready(result));
+            }
+            if !wait {
+                return Ok(Poll::Pending);
+            }
+            input.wait_for_input(None)?;
+        }
     })
-    .ok()
-    .flatten()
+    .unwrap_or(Poll::Ready(None))
 }
 
 pub(crate) fn read(
@@ -138,6 +149,8 @@ impl Input {
             cell_events: 0,
             last_wheel: None,
             graphics_requested: false,
+            query: None,
+            graphics_result: None,
             escape_deadline: None,
             next_color_query: None,
             unanswered: 0,
@@ -247,6 +260,14 @@ impl Input {
         let mut fds = [
             PollFd::new(self.tty.as_fd(), PollFlags::POLLIN),
             PollFd::new(self.resize_signal.as_fd(), PollFlags::POLLIN),
+            PollFd::new(
+                self.query.as_ref().map_or(self.tty.as_fd(), |q| q.fd()),
+                if self.query.is_some() {
+                    PollFlags::POLLIN
+                } else {
+                    PollFlags::empty()
+                },
+            ),
         ];
         match poll(&mut fds, timeout) {
             Err(Errno::EINTR) => return Ok(true),
@@ -254,13 +275,19 @@ impl Input {
             Ok(0) => return Ok(false),
             Ok(_) => {}
         }
-        let ready = fds.map(|fd| !fd.revents().unwrap_or(PollFlags::POLLERR).is_empty());
+        let ready = fds.map(|fd| fd.revents().unwrap_or(PollFlags::POLLERR));
+        if !ready[2].is_empty()
+            && let Some(query) = &self.query
+            && (!ready[2].contains(PollFlags::POLLIN) || query.forward_query().is_err())
+        {
+            self.graphics_result = self.query.take().map(|query| query.finish());
+        }
         let mut buf = [0; 4096];
-        if ready[1] {
+        if !ready[1].is_empty() {
             unistd::read(&self.resize_signal, &mut buf)?;
             self.queue_resize()?;
         }
-        if ready[0] {
+        if !ready[0].is_empty() {
             let size = unistd::read(&self.tty, &mut buf)?;
             if size == 0 {
                 return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
@@ -278,12 +305,17 @@ impl Input {
             }
             let mut bytes = Vec::with_capacity(size);
             // A slow emulator can deliver graphics replies after the picker timed out.
-            let mut late_replies = Vec::new();
+            let mut replies = Vec::new();
+            let mut complete = false;
             for &byte in &buf[..size] {
-                self.replies
-                    .push(byte, self.graphics_requested, &mut bytes, &mut late_replies);
+                complete |=
+                    self.replies
+                        .push(byte, self.graphics_requested, &mut bytes, &mut replies);
             }
             self.keyboard.feed(&bytes);
+            if let Some(query) = &mut self.query {
+                query.reply(&replies, complete);
+            }
         }
         Ok(true)
     }

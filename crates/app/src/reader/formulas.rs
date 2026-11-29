@@ -2,7 +2,7 @@
 //! the pager for fallback, interaction, search and saved range annotations.
 use super::{search::Search, study::Study};
 use crate::{
-    cover::{Picture, graphics},
+    cover::{Picture, graphics_if_ready},
     settings::MathRendering,
     shelf::covers::Covers,
     theme::Theme,
@@ -41,6 +41,7 @@ struct Marked {
 #[derive(Default)]
 pub(super) struct Formulas {
     has_display: bool,
+    waiting_for_graphics: bool,
     cache: Option<Covers>,
     visible: Vec<(Rect, HitMap)>,
     selected: HashMap<u64, Marked>,
@@ -64,7 +65,7 @@ impl Formulas {
     }
 
     pub fn busy(&self) -> bool {
-        self.cache.as_ref().is_some_and(Covers::busy)
+        self.waiting_for_graphics || self.cache.as_ref().is_some_and(Covers::busy)
     }
 
     pub fn map(&self, study: &mut Study) {
@@ -91,6 +92,7 @@ impl Formulas {
         if !self.has_display {
             return;
         }
+        self.waiting_for_graphics = false;
         self.visible.clear();
         if let Some(cache) = &mut self.cache {
             cache.collect();
@@ -111,7 +113,10 @@ impl Formulas {
             self.selected.clear();
             return;
         }
-        let picker = graphics();
+        let Some(picker) = graphics_if_ready() else {
+            self.waiting_for_graphics = true;
+            return;
+        };
         if picker.protocol_type() == ProtocolType::Halfblocks {
             return;
         }

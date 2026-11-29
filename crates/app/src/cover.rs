@@ -24,7 +24,14 @@ enum CellMetrics {
     GridOnly(Size),
 }
 
-thread_local! { static GRAPHICS: RefCell<Option<(Picker, Option<CellMetrics>)>> = const { RefCell::new(None) }; }
+#[derive(Default)]
+struct Graphics {
+    picker: Option<Picker>,
+    grid: Option<CellMetrics>,
+    probing: bool,
+}
+
+thread_local! { static GRAPHICS: RefCell<Graphics> = RefCell::default(); }
 
 /// TIOCGWINSZ can include extra padding beyond the terminal grid.
 fn cell_metrics() -> Option<CellMetrics> {
@@ -42,38 +49,47 @@ fn cell_metrics() -> Option<CellMetrics> {
 }
 
 pub(crate) fn graphics() -> Picker {
+    picker(true).expect("blocking graphics probe completed")
+}
+
+/// Formulas already have a readable text layout while the terminal negotiates graphics.
+pub(crate) fn graphics_if_ready() -> Option<Picker> {
+    picker(false)
+}
+
+fn picker(wait: bool) -> Option<Picker> {
     GRAPHICS.with_borrow_mut(|cache| {
-        cache
-            .get_or_insert_with(|| {
-                // Associate the reply with the grid that initiated the query.
-                // A further resize can arrive while the terminal is answering.
-                let previous = cell_metrics();
-                (detect(), previous)
-            })
-            .0
-            .clone()
+        if cache.picker.is_none() {
+            if !cache.probing {
+                cache.grid = cell_metrics();
+            }
+            cache.picker = detect(wait);
+            cache.probing = cache.picker.is_none();
+        }
+        cache.picker.clone()
     })
 }
 
 pub(crate) fn sixel_active() -> bool {
     GRAPHICS.with_borrow(|cache| {
         cache
+            .picker
             .as_ref()
-            .is_some_and(|(picker, _)| picker.protocol_type() == ProtocolType::Sixel)
+            .is_some_and(|picker| picker.protocol_type() == ProtocolType::Sixel)
     })
 }
 
 pub(crate) fn resized() {
     GRAPHICS.with_borrow_mut(|cache| {
-        if let Some((picker, previous)) = cache
+        if let Some(picker) = &cache.picker
             && picker.protocol_type() != ProtocolType::Halfblocks
             && let Some(current) = cell_metrics()
-            && *previous != Some(current)
+            && cache.grid != Some(current)
         {
             let font = picker.font_size();
             let measured = Size::new(font.width, font.height);
             if let CellMetrics::Pixels { size, exact: true } = current
-                && matches!(previous, Some(CellMetrics::Pixels { size, .. }) if *size == measured)
+                && matches!(cache.grid, Some(CellMetrics::Pixels { size, .. }) if size == measured)
                 && !picker.tmux_detected()
                 && !picker
                     .capabilities()
@@ -85,15 +101,15 @@ pub(crate) fn resized() {
                 #[allow(deprecated)] // Keep the negotiated protocol, not the environment guess.
                 let mut resized = Picker::from_fontsize(FontSize::new(size.width, size.height));
                 resized.set_protocol_type(protocol);
-                *cache = Some((resized, Some(current)));
+                cache.picker = Some(resized);
+                cache.grid = Some(current);
             } else {
-                // A multiplexer can change clients, and rounded metrics are ambiguous.
-                *cache = None;
+                cache.picker = None;
             }
         }
     });
 }
-fn detect() -> Picker {
+fn detect(wait: bool) -> Option<Picker> {
     let term = std::env::var("TERM").unwrap_or_default();
     let brand = std::env::var("TERM_PROGRAM").unwrap_or_default();
     // The image picker wraps capability queries and graphics for tmux.
@@ -103,15 +119,14 @@ fn detect() -> Picker {
             term.as_str(),
             "xterm-kitty" | "xterm-ghostty" | "foot" | "foot-extra"
         ) || matches!(brand.as_str(), "WezTerm" | "iTerm.app" | "ghostty");
-    if !monochrome()
-        && std::env::var_os("STY").is_none()
-        && candidate
-        && let Some(p) = crate::terminal_input::graphics(Default::default())
-        && p.protocol_type() != ProtocolType::Halfblocks
-    {
-        return p;
+    if !monochrome() && std::env::var_os("STY").is_none() && candidate {
+        match crate::terminal_input::graphics(wait) {
+            std::task::Poll::Pending => return None,
+            std::task::Poll::Ready(Some(picker)) => return Some(picker),
+            std::task::Poll::Ready(None) => (),
+        }
     }
-    Picker::halfblocks()
+    Some(Picker::halfblocks())
 }
 
 fn monochrome() -> bool {
