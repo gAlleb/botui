@@ -1594,6 +1594,47 @@ fn latex_is_typeset_in_place_and_dollar_amounts_stay_literal() {
 }
 
 #[test]
+fn epub_marked_tex_keeps_partial_operand_cfis_and_copies_whole_formulas_once() {
+    use botui_core::{Anchor, LayoutMode, Pager, TextRange};
+    let tex = r"\[\frac{71}{293}\]";
+    let src = format!("<p>Lead</p><p>Before <span class='math display'>{tex}</span> after.</p>");
+    let doc = styled_fixture(&src, "");
+    let block = doc
+        .blocks
+        .iter()
+        .position(|b| b.text.contains(tex))
+        .unwrap();
+    let raw = &doc.blocks[block].text;
+    let at = |byte| Anchor { block, byte };
+    let range = |text: &str| {
+        let start = raw.find(text).unwrap();
+        TextRange::new(at(start), at(start + text.len()))
+    };
+    let selected = range("93");
+    let formula = doc.styled[&0].formulas.values().next().unwrap();
+    assert_eq!(
+        formula.tokens.last().unwrap()[1..],
+        [range("9"), range("3")]
+    );
+    assert_eq!(doc.clipboard_text(selected), "93");
+    assert_eq!(doc.clipboard_text(range("71}{293")), tex);
+    assert_eq!(doc.clipboard_text(range(raw)), *raw);
+    assert_eq!(
+        doc.resolve_cfi(&doc.cfi(selected.start).unwrap()),
+        Some(selected.start)
+    );
+    for mode in [LayoutMode::Scroll, LayoutMode::Single, LayoutMode::Spread] {
+        let pager = Pager::new(&doc, 40, 30, mode);
+        let row = pager
+            .lines(0)
+            .iter()
+            .find(|l| l.text.contains("293"))
+            .unwrap();
+        assert!(row.text_cells(&doc).iter().any(|c| c.source == range("9")));
+    }
+}
+
+#[test]
 fn technical_epub_keeps_row_groups_math_scripts_matrices_and_flex_columns() {
     use botui_core::{LayoutMode, Pager};
     let doc = styled_fixture(

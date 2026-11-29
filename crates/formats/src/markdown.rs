@@ -7,8 +7,6 @@ use botui_core::{
 use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Event, Options, Parser, Tag, TagEnd, html};
 use std::{borrow::Cow, fs::File, io::Read, ops::Range, path::Path, sync::Arc};
 
-mod math;
-
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -686,11 +684,18 @@ fn parse(raw: String, fallback: &str) -> Document {
     let mut html = format!("<!doctype html><html><head>{style}</head><body>{body}</body></html>");
     let mut replacements = Default::default();
     let mut formulas = Default::default();
-    let mut formula_operands = Default::default();
+    let mut formula_operands = std::collections::BTreeMap::new();
     if has_math {
         let mut dom = scraper::Html::parse_document(&html);
         super::tex::convert(&mut dom);
-        formula_operands = math::mark_operands(&mut dom, &mut sources, &raw);
+        super::tex::mark_operands(
+            &mut dom,
+            &mut sources,
+            |_| Some(&raw),
+            |span, operands| {
+                formula_operands.insert(span.start.byte, operands);
+            },
+        );
         formulas = super::math_text::display_formulas(&dom, &sources);
         super::math_text::prepare(&mut dom, &mut sources, &mut replacements);
         html = format!("<!doctype html>\n{}", dom.root_element().html());

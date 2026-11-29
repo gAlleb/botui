@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Select and copy individual operands in EPUB formulas written in TeX, including partial numbers in a fraction. Copying the whole formula preserves its TeX.
+
 - Open books with global reading settings if their edition preferences cannot be decoded. Keep the original preferences as a backup when the reader explicitly edits them.
 
 - Read inline and display TeX in Markdown, including formulas in tables. Select operands by their original source positions and switch to the original Markdown with F9.

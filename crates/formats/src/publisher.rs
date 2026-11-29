@@ -235,6 +235,26 @@ pub(super) fn chapter(
     });
     let formulas = if has_math {
         super::tex::convert(dom);
+        super::tex::mark_operands(
+            dom,
+            &mut sources,
+            |b| blocks.get(b).map(|block| block.text.as_str()),
+            |span, operands| {
+                // Dragging from the first to the last operand copies the complete
+                // original TeX. A larger selection can include its source
+                // delimiters too, so consume the surrounding syntax only once.
+                let block = &blocks[span.start.block].text;
+                let expression = span.start.byte..span.end.min(block.len());
+                let gaps = replacements.entry(span.start.block).or_default();
+                if expression.start < operands.start {
+                    gaps.push((expression.start..operands.start, String::new()));
+                }
+                if operands.end < expression.end {
+                    gaps.push((operands.end..expression.end, String::new()));
+                }
+                gaps.push((operands, block[expression].to_owned()));
+            },
+        );
         let formulas = super::math_text::display_formulas(dom, &sources);
         super::math_text::prepare(dom, &mut sources, &mut replacements);
         formulas

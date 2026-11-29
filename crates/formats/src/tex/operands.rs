@@ -1,24 +1,21 @@
-//! Connect converted MathML operands to the immutable Markdown source. The TeX
+//! Connect converted MathML operands to the immutable TeX source. The TeX
 //! converter does not emit source locations. Match its leaves against literal
 //! input and single-symbol commands, keeping the formula address for generated
 //! material such as the implicit fences in a pmatrix.
 use botui_core::publisher::SourceText;
 use math_core::{LatexToMathML, MathDisplay};
 use scraper::{ElementRef, Html, Node};
-use std::{
-    collections::{BTreeMap, HashMap},
-    ops::Range,
-};
+use std::{collections::HashMap, ops::Range};
 
-pub(super) fn mark_operands(
+pub(crate) fn mark_operands<'a>(
     dom: &mut Html,
     sources: &mut Vec<Vec<SourceText>>,
-    raw: &str,
-) -> BTreeMap<usize, Range<usize>> {
+    block: impl Fn(usize) -> Option<&'a str>,
+    mut complete: impl FnMut(&SourceText, Range<usize>),
+) {
     let mut commands = HashMap::new();
     let converter = LatexToMathML::new(Default::default(), Vec::new()).expect("no custom macros");
     let mut marked = Vec::new();
-    let mut extents = BTreeMap::new();
     for host in dom.tree.nodes().filter_map(ElementRef::wrap) {
         let Some(span) = host
             .attr("data-botui-equation")
@@ -27,7 +24,14 @@ pub(super) fn mark_operands(
         else {
             continue;
         };
-        let tex = &raw[span.start.byte..span.end];
+        let Some(raw) = block(span.start.block) else {
+            continue;
+        };
+        // EPUB's canonical block omits trailing paragraph whitespace, even if
+        // that whitespace belonged to the last text node in the source DOM.
+        let Some(tex) = raw.get(span.start.byte..span.end.min(raw.len())) else {
+            continue;
+        };
         // Block quote prefixes and other normalized Markdown can interrupt the
         // source. Do not claim exact offsets if the parser changed the bytes.
         if span.display.is_some() || tex.len() > 16 * 1024 {
@@ -71,7 +75,7 @@ pub(super) fn mark_operands(
             && marked.len() - first_leaf == leaves.len()
             && let Some(extent) = extent
         {
-            extents.insert(span.start.byte, extent);
+            complete(span, extent);
         }
     }
     for (id, span) in marked {
@@ -80,7 +84,6 @@ pub(super) fn mark_operands(
             sources.push(vec![span]);
         }
     }
-    extents
 }
 
 fn token(el: &ElementRef<'_>) -> bool {

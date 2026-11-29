@@ -85,10 +85,12 @@ def check_formula(binary, kind):
         root = Path(temp)
         (root / 'botui').mkdir()
         (root / 'botui/config.toml').write_text('zen=true\nzen_progress=false\nreading_layout="scroll"\n')
-        book = root / ('Fraction.' + kind)
+        book = root / ('Fraction.md' if kind == 'md' else 'Fraction.epub')
         if kind == 'epub':
             book.write_bytes(shelf.epub('<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">'
                                         '<mfrac><mn>71</mn><mn>293</mn></mfrac></math>'))
+        elif kind == 'epub-tex':
+            book.write_bytes(shelf.epub(r'<span class="math display">\[\frac{71}{293}\]</span>'))
         else:
             book.write_text('# Formula\n\n$$\n\\frac{71}{293}\n$$\n')
 
@@ -130,4 +132,4 @@ def check_formula(binary, kind):
 if __name__ == '__main__':
     binary=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else ROOT/'target/debug/botui'
     for comic in (False, True): check(binary,comic)
-    for kind in ('epub', 'md'): check_formula(binary, kind)
+    for kind in ('epub', 'epub-tex', 'md'): check_formula(binary, kind)

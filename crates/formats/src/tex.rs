@@ -3,6 +3,9 @@
 use math_core::{LatexToMathML, MathDisplay};
 use scraper::{ElementRef, Html, Node};
 
+mod operands;
+pub(crate) use operands::mark_operands;
+
 pub(super) fn script(el: &scraper::node::Element) -> bool {
     el.name() == "script"
         && el.attr("type").is_some_and(|mime| {
