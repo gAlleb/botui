@@ -1,5 +1,5 @@
 //! Explicit edition overrides. Absent fields continue to follow the global profile.
-use super::{PageColors, Settings};
+use super::{MathRendering, PageColors, Settings};
 use botui_store::LocalState;
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -36,6 +36,7 @@ pub struct BookSettings {
     pub alignment: Option<botui_core::TextAlignment>,
     pub heading_rules: Option<bool>,
     pub hyphenation: Option<bool>,
+    pub math_rendering: Option<MathRendering>,
     pub paragraph_indent: Option<u8>,
     pub paragraph_spacing: Option<Spacing>,
     pub compact_spacing: Option<bool>,
@@ -93,6 +94,9 @@ impl BookSettings {
         }
         if let Some(v) = self.hyphenation {
             prefs.hyphenation = v;
+        }
+        if let Some(mode) = self.math_rendering {
+            prefs.math_rendering = mode;
         }
         if let Some(n) = self.page_width {
             prefs.page_width = Some(if n == 0 { 0 } else { n.clamp(32, 240) });
@@ -164,6 +168,7 @@ mod tests {
         let copy = LocalState::in_directory(&renamed, &dir, None)?;
         a.update_book_preferences(|s: &mut BookSettings| s.page_width = Some(44))?;
         copy.update_book_preferences(|s: &mut BookSettings| {
+            s.math_rendering = Some(MathRendering::Text);
             s.paragraph_spacing = Some(Spacing::FromBook);
             s.pagination_mode = Some(botui_core::PaginationMode::Chapter);
         })?;
@@ -180,6 +185,7 @@ mod tests {
             Ok(result)
         };
         let ours = effective(&copy)?;
+        assert_eq!(ours.math_rendering, MathRendering::Text);
         assert_eq!(ours.pagination_mode, botui_core::PaginationMode::Chapter);
         assert_eq!(
             (
@@ -192,6 +198,7 @@ mod tests {
         fs::write(&path, b"edition B")?;
         let other = LocalState::in_directory(&path, &dir, None)?;
         let theirs = effective(&other)?;
+        assert_eq!(theirs.math_rendering, MathRendering::Auto);
         assert_eq!(theirs.pagination_mode, botui_core::PaginationMode::KeepWord);
         assert_eq!(
             (theirs.page_width, theirs.paragraph_spacing),
@@ -202,6 +209,7 @@ mod tests {
         assert_eq!(effective(&copy)?.paragraph_spacing, None);
         copy.update_book_preferences(|s: &mut BookSettings| *s = BookSettings::default())?;
         assert_eq!(effective(&copy)?.paragraph_spacing, Some(2));
+        assert_eq!(effective(&copy)?.math_rendering, MathRendering::Auto);
         assert_eq!(
             effective(&copy)?.pagination_mode,
             botui_core::PaginationMode::KeepWord

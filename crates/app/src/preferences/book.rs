@@ -2,7 +2,7 @@ use super::{PAGINATION_MODES, PARAGRAPH_SPACING, Settings, pagination_label};
 use crate::{
     AppTerminal, prompt,
     settings::{
-        PageColors,
+        MathRendering, PageColors,
         book::{BookSettings, Spacing as BookSpacing},
     },
 };
@@ -38,6 +38,7 @@ pub(super) enum Field {
     Alignment,
     Rules,
     Hyphens,
+    Math,
     ComicTheme,
     PdfTheme,
     PdfColors,
@@ -101,6 +102,10 @@ impl Field {
                 local.hyphenation.map(|v| toggle(v).into()),
                 toggle(g.hyphenation).into(),
             ),
+            Math => scope(
+                local.math_rendering.map(|v| v.label().into()),
+                g.math_rendering.label().into(),
+            ),
             Width => scope(
                 local.page_width.map(width_label),
                 width_label(g.page_width.unwrap_or_default()),
@@ -156,6 +161,7 @@ impl Field {
             Self::Alignment => "Text alignment",
             Self::Rules => "Heading rules",
             Self::Hyphens => "Word hyphenation (EN/RU)",
+            Self::Math => "Display formulas",
             Self::Width => "Page width",
             Self::Indent => "First-line indent",
             Self::Spacing => "Paragraph spacing",
@@ -195,7 +201,7 @@ pub(super) fn rows(
     use Field::*;
     let fields: &[Field] = match kind {
         Kind::Markdown => &[
-            Layout, Pagination, Theme, Width, Gap, Alignment, Rules, Images,
+            Layout, Pagination, Theme, Width, Gap, Alignment, Rules, Images, Math,
         ],
         Kind::Text => &[
             Layout, Pagination, Theme, Width, Gap, Alignment, Rules, Hyphens, Indent, Spacing,
@@ -203,7 +209,7 @@ pub(super) fn rows(
         ],
         Kind::Epub => &[
             Layout, Pagination, Theme, Width, Gap, Alignment, Rules, Hyphens, Indent, Spacing,
-            Compact, Printed, Images,
+            Compact, Printed, Images, Math,
         ],
         Kind::Comic => &[Layout, ComicTheme],
         Kind::Pdf => &[Layout, PdfTheme, PdfColors],
@@ -229,7 +235,7 @@ pub(super) fn rows(
     }
     // SyncTeX edits the external editor configuration shared by all PDFs.
     for (index, row) in global.into_iter().enumerate() {
-        if matches!(kind, Kind::Pdf) && index >= 22 {
+        if matches!(kind, Kind::Pdf) && index >= 23 {
             rows.push((super::Item::Global(index), row));
         }
     }
@@ -263,7 +269,7 @@ pub(super) fn edit(
             store.update_book_preferences(|p: &mut BookSettings| *p = BookSettings::default())?
         }
         Zen | ZenProgress | FullHeightZen | Gap | Printed | Images | Layout | Pagination
-        | Alignment | Rules | Hyphens | Indent | Compact | Spacing | PdfColors => {
+        | Alignment | Rules | Hyphens | Math | Indent | Compact | Spacing | PdfColors => {
             let (current, choices) = match field {
                 Zen => (
                     local.zen.map(usize::from),
@@ -308,6 +314,10 @@ pub(super) fn edit(
                         .map(|v| v.label().to_owned())
                         .to_vec(),
                 ),
+                Math => (
+                    local.math_rendering.map(|v| v as usize),
+                    MathRendering::ALL.map(|v| v.label().into()).to_vec(),
+                ),
                 Rules | Hyphens => (
                     (if matches!(field, Rules) {
                         local.heading_rules
@@ -351,6 +361,7 @@ pub(super) fn edit(
                     Alignment => p.alignment = value.map(|i| botui_core::TextAlignment::ALL[i]),
                     Pagination => p.pagination_mode = value.map(|i| PAGINATION_MODES[i]),
                     Rules => p.heading_rules = value.map(|i| i == 1),
+                    Math => p.math_rendering = value.map(|i| MathRendering::ALL[i]),
                     Hyphens => p.hyphenation = value.map(|i| i == 1),
                     Indent => p.paragraph_indent = value.map(|v| v as u8),
                     Compact => p.compact_spacing = value.map(|v| v == 1),

@@ -84,7 +84,18 @@ pub(super) fn setting(
                 Settings::update(|s| s.pagination_mode = super::PAGINATION_MODES[index])?;
             }
         }
-        (1, 22) => {
+        (1, 19) => {
+            let modes = settings::MathRendering::ALL;
+            if let Some(i) = choose(
+                term,
+                "Display formulas",
+                &modes.map(|v| v.label()),
+                p.math_rendering as usize,
+            )? {
+                Settings::update(|s| s.math_rendering = modes[i])?;
+            }
+        }
+        (1, 23) => {
             if let Some(i) = choose(
                 term,
                 "SyncTeX mode",
@@ -100,8 +111,8 @@ pub(super) fn setting(
                 })?;
             }
         }
-        (1, 23 | 24) if matches!(p.synctex_mode, crate::synctex::Mode::Neovim) => {
-            let neovim = i == 23;
+        (1, 24 | 25) if matches!(p.synctex_mode, crate::synctex::Mode::Neovim) => {
+            let neovim = i == 24;
             let (title, args) = if neovim {
                 (
                     "SyncTeX Neovim terminal · blank = Auto",
@@ -124,7 +135,7 @@ pub(super) fn setting(
                 })?;
             }
         }
-        (1, 23) => {
+        (1, 24) => {
             if let Some(command) = edit(
                 term,
                 "SyncTeX editor command · e.g. kitty nvim +{line} -- {file}",
@@ -134,7 +145,7 @@ pub(super) fn setting(
                 Settings::update(|s| s.synctex_editor = args)?;
             }
         }
-        (1, 20) => {
+        (1, 21) => {
             let modes = settings::PageColors::ALL;
             if let Some(i) = choose(
                 term,
@@ -197,11 +208,11 @@ pub(super) fn setting(
                 Settings::update(|s| s.opaque_color = (!v.is_empty()).then_some(v))?;
             }
         }
-        (1, 7) | (1, 19) | (1, 21) => {
-            let comic = i == 21;
+        (1, 7) | (1, 20) | (1, 22) => {
+            let comic = i == 22;
             let (initial, title) = if comic {
                 (p.comic_theme(), " Comic background ")
-            } else if i == 19 {
+            } else if i == 20 {
                 (p.page_theme(), " PDF reading theme ")
             } else {
                 (
@@ -213,7 +224,7 @@ pub(super) fn setting(
                 Settings::update(|s| {
                     if comic {
                         s.comic_background = Some(t.id());
-                    } else if i == 19 {
+                    } else if i == 20 {
                         s.scan_page_colors = Some(s.page_colors());
                         s.scan_theme = Some(t.id());
                     } else {

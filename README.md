@@ -310,6 +310,8 @@ The highlight and comment editor offers all ten BookOrbit preset colors, with co
 
 A new profile opens text books at full width with Zen off, left alignment and no extra blank lines between paragraphs. **F2 → Reader** groups reading controls, text books, PDF and DjVu, comics and SyncTeX.
 
+**F2 → Reader → Display formulas** controls standalone formulas in EPUB and Markdown. **Auto** uses terminal graphics when available, **Graphics** requests a graphical formula, and **Text** always uses the terminal text grid. Formulas remain readable as text when graphic output is unavailable. Inline math stays in the text in all three modes.
+
 Open **F2 → Reader** to set the reading theme and layout for one edition. Text books also have alignment and heading rules. In EPUB and FB2 you can enable **Word hyphenation (EN/RU)** for ordinary prose, and adjust width, first-line indent and paragraph spacing. EPUB supports compact blocks. In the library, the same tab sets defaults. **Use global** restores inheritance for the selected setting. The quick theme and layout controls save the current book. **Space l w → A** previews alignment over the text. **Space l w → H** toggles hyphenation for the current EPUB or FB2. In continuous PDF reading, **Space l w → [ / ]** adjusts the vertical gap down to zero rows.
 
 In a PDF, press **Ctrl+P**, **Space P** (uppercase P), or choose **Print document…** in the reading menu (**Space m**) to print the original document. The system print dialog uses Python GI, GTK 3, Cairo and Poppler.
@@ -557,6 +559,7 @@ page_width = 0 # 0 uses the full available column
 text_alignment = "left" # book, left, right, center, justify
 # heading_rules = false
 # hyphenation = false # English and Russian prose
+math_rendering = "auto" # standalone EPUB and Markdown formulas: auto, graphics, text
 column_gap = 4
 # First line of a prose paragraph in EPUB/FB2, in cells (0–8; 0 disables).
 paragraph_indent = 0

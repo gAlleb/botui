@@ -16,6 +16,27 @@ use std::{
 };
 use toml_edit::{DocumentMut, TableLike};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MathRendering {
+    #[default]
+    Auto,
+    Graphics,
+    Text,
+}
+
+impl MathRendering {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Graphics, Self::Text];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Graphics => "Graphics",
+            Self::Text => "Text",
+        }
+    }
+}
+
 const EXAMPLE: &str = include_str!("../../../config.example.toml");
 fn default_download_limit() -> u32 {
     4096
@@ -44,6 +65,7 @@ pub struct Settings {
     pub text_alignment: botui_core::TextAlignment,
     pub heading_rules: bool,
     pub hyphenation: bool,
+    pub math_rendering: MathRendering,
     pub scan_zoom: Option<u16>,
     pub scan_gap: Option<u16>,
     pub scan_scroll_gap: Option<u16>,

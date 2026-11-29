@@ -260,6 +260,11 @@ fn rows(tab: usize, s: &Settings) -> Vec<SettingRow> {
                     "In Single and Spread, use pages from the start of the chapter or keep the current word at the top.",
                 ),
                 pair(
+                    "Display formulas",
+                    s.math_rendering.label(),
+                    "Choose how standalone formulas appear in EPUB and Markdown. Inline formulas stay in the text.",
+                ),
+                pair(
                     "PDF reading theme",
                     &s.page_theme().name(),
                     "Palette for PDF, DjVu and image-only EPUB margins and dialogs.",
