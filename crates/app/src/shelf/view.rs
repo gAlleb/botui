@@ -7,6 +7,8 @@ use ratatui::{
     widgets::{Clear, List, ListItem, Paragraph, Wrap},
 };
 
+const LOCAL_LIBRARY: &str = "[O Local library]";
+
 fn heading() -> Style {
     crate::appearance::ACTION.bold()
 }
@@ -105,7 +107,7 @@ impl Shelf {
         if !job.closing && !job.saving {
             for (label, hit) in [
                 ("[ Cancel ]", &mut self.back_button),
-                ("[ Local library ]", &mut self.file_button),
+                (LOCAL_LIBRARY, &mut self.file_button),
             ] {
                 let width = label.len() as u16;
                 if footer.right().saturating_sub(left) < width + 2 {
@@ -214,7 +216,7 @@ impl Shelf {
                     inner.height.saturating_sub(3),
                 ),
             );
-            self.draw_buttons(frame, inner, "[ Back ]", false);
+            self.draw_buttons(frame, inner, "[Q Back]", false);
             return;
         }
         let inner = if !wide && self.session.is_some() && inner.height >= 4 {
@@ -234,7 +236,7 @@ impl Shelf {
         }
         if matches!(self.current().section, Section::Dashboard(_)) {
             self.draw_dashboard(frame, inner);
-            self.draw_buttons(frame, inner, "[ Back ]", true);
+            self.draw_buttons(frame, inner, "[Q Back]", true);
             return;
         }
         let top = inner.height.min(1);
@@ -407,7 +409,7 @@ impl Shelf {
         let (back, local) = if matches!(self.current().section, Section::Home) {
             ("[ Q Quit ]", false)
         } else {
-            ("[ Q Back ]", true)
+            ("[Q Back]", true)
         };
         self.draw_buttons(frame, inner, back, local);
     }
@@ -475,7 +477,7 @@ impl Shelf {
             self.back_button,
         );
         if local {
-            let label = "[ Local library ]";
+            let label = LOCAL_LIBRARY;
             let x = self.back_button.right().saturating_add(2);
             self.file_button = Rect::new(
                 x,

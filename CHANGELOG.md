@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show the Back (Q) and Local library (O) shortcuts on catalog shelves and book cards.
+
 - Preserve prices and inline code containing dollar signs on the same Markdown line. A malformed TeX delimiter can be followed by a working formula in the same paragraph.
 
 - Preserve stacked MathML operands with a zero-width fraction bar in both text and graphical views. Copying a whole stack retains its vertical arrangement in TeX.

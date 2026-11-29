@@ -352,7 +352,7 @@ impl Shelf {
         {
             f.render_widget(Paragraph::new(msg.as_str()).yellow(), line(footer - 1));
         }
-        self.draw_buttons(f, inner, "[ Back ]", true);
+        self.draw_buttons(f, inner, "[Q Back]", true);
     }
 
     pub(super) fn card_input(

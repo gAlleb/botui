@@ -1687,10 +1687,9 @@ impl Shelf {
                 }
                 return None;
             }
-            if key == Some(KeyCode::Char('o')) {
-                return self.apply(Command::Local);
-            }
-            if click.is_some_and(|p| self.file_button.contains(p)) {
+            if matches!(key, Some(KeyCode::Char('o' | 'O')))
+                || click.is_some_and(|p| self.file_button.contains(p))
+            {
                 return self.apply(Command::Local);
             }
             if self.pending.as_ref().is_some_and(|job| job.tab.is_some())
@@ -1841,7 +1840,7 @@ impl Shelf {
                 KeyCode::Esc | KeyCode::Backspace | KeyCode::Left | KeyCode::Char('q' | 'Q') => {
                     Some(Command::Back)
                 }
-                KeyCode::Char('o') => Some(Command::Local),
+                KeyCode::Char('o' | 'O') => Some(Command::Local),
                 KeyCode::Enter | KeyCode::Right => self.current().action(),
                 KeyCode::Char('r') if self.current().tail_error => {
                     self.current_mut().tail_error = false;

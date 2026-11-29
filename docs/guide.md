@@ -29,7 +29,7 @@ If a book or catalog has no cover image, BOTUI makes a [cloth jacket](images/gen
 
 **Q** on shelves and during ordinary reading go back one step. In BookOrbit: reader → book card → the shelf, dashboard or search you opened it from. In the local library: reader → folder → parent folders → library root → source chooser. Selection and scroll position are kept when you return. On the source chooser, **Q** exits BOTUI. When opening a file directly, **q** first returns to its folder with the book selected. Further presses go up to `/` and then to the source chooser. From a local folder, downloads or a catalog shelf, use **Ctrl+Q** to quit or **M** to open the main menu.
 
-**Esc** also goes back on library screens; in ordinary reading it first hides an active search highlight, otherwise it opens the reading menu. In a search field, **Q** is typed into the query and **Esc** closes the search. Click **Home** on a BookOrbit shelf to go straight to the source chooser.
+**Esc** also goes back on library screens; in ordinary reading it first hides an active search highlight, otherwise it opens the reading menu. In a search field, **Q** is typed into the query and **Esc** closes the search. On a BookOrbit shelf or book card, **O** opens the local library. **Q** at the local library root returns to the shelf or card you came from. **M** opens the main menu.
 
 ### Local library
 
