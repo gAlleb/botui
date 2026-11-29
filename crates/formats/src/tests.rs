@@ -2787,6 +2787,38 @@ fn linear_math_copies_operators_and_hits_each_raised_digit() {
 }
 
 #[test]
+fn native_math_copies_nested_structure_and_keeps_partial_selections_exact() {
+    use botui_core::{Anchor, TextRange};
+    for display in ["inline", "block"] {
+        let doc = styled_fixture(
+            &format!(
+                "<p>Before <math display='{display}'><mfrac><msqrt><mi>a</mi></msqrt><mrow><mi>b</mi><mo>+</mo><msup><mi>c</mi><mn>12</mn></msup></mrow></mfrac></math> after.</p>"
+            ),
+            "",
+        );
+        let block = doc
+            .blocks
+            .iter()
+            .position(|b| b.text.contains("b+c12"))
+            .unwrap();
+        let text = &doc.blocks[block].text;
+        let select = |value: &str| {
+            let byte = text.find(value).unwrap();
+            doc.clipboard_text(TextRange::new(
+                Anchor { block, byte },
+                Anchor {
+                    block,
+                    byte: byte + value.len(),
+                },
+            ))
+        };
+        assert_eq!(select("ab+c12"), "√(a)/(b+c¹²)");
+        assert_eq!(select("b+c12"), "b+c¹²");
+        assert_eq!(select("2"), "²");
+    }
+}
+
+#[test]
 fn attached_footnote_moves_with_the_word_at_every_line_edge() {
     use botui_core::{LayoutMode, Pager};
     for marker in [

@@ -5,6 +5,8 @@ use scraper::{ElementRef, Html, Node, node::Text};
 
 use crate::publisher::set_attr;
 
+mod clipboard;
+
 fn text(s: &str) -> Node {
     Node::Text(Text { text: s.into() })
 }
@@ -142,6 +144,9 @@ pub(super) fn prepare(
     for root in roots {
         let el = ElementRef::wrap(dom.tree.get(root).unwrap()).unwrap();
         let native = el.value().name() == "math";
+        if native {
+            clipboard::record(el, sources, replacements);
+        }
         let display = el.attr("display") == Some("block");
         let nodes: Vec<_> = el
             .descendants()

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Copy complete native MathML radicals and nested fractions with their operators and grouping.
+
 - Choose automatic, graphical or text display formulas in Reader settings, globally or for one EPUB or Markdown edition.
 
 ## 0.1.33 — 2026-11-24
