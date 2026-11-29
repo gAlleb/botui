@@ -73,7 +73,12 @@ pub(super) fn read_pages(
     let mut store = LocalState::for_file(path)
         .map_err(|e| notices.push(e.to_string()))
         .ok();
-    let prefs = crate::settings::book::BookSettings::effective(store.as_ref())?;
+    let mut message = String::new();
+    let prefs =
+        crate::settings::book::BookSettings::effective_with_notice(store.as_ref(), |msg| {
+            notices.push(msg.into());
+            message = msg.into();
+        })?;
     let comic = matches!(kind, FileKind::Cbz | FileKind::Cbr);
     let mut reading_theme = prefs.fixed_theme(comic);
     let mut exit = crate::BookExit::Close;
@@ -187,7 +192,6 @@ pub(super) fn read_pages(
     let mut history = history::History::default();
     let mut viewer = crate::cover_viewer::Viewer::default();
     let mut last_sheet: Option<(u32, u16, bool)> = None;
-    let mut message = String::new();
     let mut menu = false;
     let mut focus: usize = 0;
     let mut dirty = false;
@@ -983,7 +987,14 @@ pub(super) fn read_pages(
                     let next = edition.state.map_err(|e| notices.push(e.to_string())).ok();
                     let (updated, marks) = next.unzip();
                     store = updated;
-                    let prefs = crate::settings::book::BookSettings::effective(store.as_ref())?;
+                    message = "PDF reloaded".into();
+                    let prefs = crate::settings::book::BookSettings::effective_with_notice(
+                        store.as_ref(),
+                        |msg| {
+                            notices.push(msg.into());
+                            message = msg.into();
+                        },
+                    )?;
                     reading_theme = prefs.fixed_theme(comic);
                     page_colors = prefs.page_colors();
                     prefs.apply_fixed_theme(&mut checkpoint.scan_appearance, comic);
@@ -1010,7 +1021,6 @@ pub(super) fn read_pages(
                     finish_on_arrival = None;
                     save_failed = false;
                     dirty = true;
-                    message = "PDF reloaded".into();
                     continue;
                 }
             }

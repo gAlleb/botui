@@ -235,7 +235,31 @@ def run(tmp):
         finally:
             close(t)
 
+    for path in (second, other):
+        damaged = b'{"theme":'
+        record = pref(path)
+        record.write_bytes(damaged)
+        t = terminal(path)
+        try:
+            if path == other:
+                t.see("1 / 4")
+                t.keys("Right")
+                t.see("2 / 4")
+            else:
+                line_gap(t, 0)
+                t.keys("Down")
+            assert record.read_bytes() == damaged
+            assert not list(record.parent.glob(record.name + ".backup-*"))
+            if path == second:
+                frame = open_settings(t)
+                select_book_option(t, frame, "Word hyphenation", "On")
+                assert json.loads(record.read_text())["hyphenation"] is True
+                backups = list(record.parent.glob(record.name + ".backup-*"))
+                assert len(backups) == 1 and backups[0].read_bytes() == damaged
+        finally:
+            close(t)
+
 
 with tempfile.TemporaryDirectory(prefix="botui-book-settings-") as folder:
     run(Path(folder))
-print("Passed text and PDF settings isolation, inheritance, active-book controls, reopen and reset.")
+print("Passed text and PDF settings isolation, inheritance, active-book controls, reopen, reset and recovery of unreadable preferences.")

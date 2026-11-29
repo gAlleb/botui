@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open books with global reading settings if their edition preferences cannot be decoded. Keep the original preferences as a backup when the reader explicitly edits them.
+
 - Read inline and display TeX in Markdown, including formulas in tables. Select operands by their original source positions and switch to the original Markdown with F9.
 
 - Include the character under the mouse when a text selection ends between terminal motion events.

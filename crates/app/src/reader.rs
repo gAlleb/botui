@@ -1814,7 +1814,10 @@ pub fn read_server(
             notices.push("BookOrbit has no exact text location. Using the local position.".into());
         }
     }
-    let prefs = crate::settings::book::BookSettings::effective(state.as_ref())?;
+    let prefs =
+        crate::settings::book::BookSettings::effective_with_notice(state.as_ref(), |msg| {
+            notices.push(msg.into())
+        })?;
     if let Some(mode) = prefs.reading_layout.as_deref()
         && let Some(s) = &mut saved
         && mode != "auto"

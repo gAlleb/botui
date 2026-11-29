@@ -43,6 +43,8 @@ pub struct BookSettings {
     pub comic_background: Option<String>,
     pub pdf_theme: Option<String>,
     pub pdf_colors: Option<PageColors>,
+    #[serde(flatten)]
+    extra: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 impl BookSettings {
@@ -119,8 +121,19 @@ impl BookSettings {
         }
     }
     pub fn effective(store: Option<&LocalState>) -> io::Result<Settings> {
+        Self::effective_with_notice(store, |_| ())
+    }
+    pub fn effective_with_notice(
+        store: Option<&LocalState>,
+        notify: impl FnOnce(&str),
+    ) -> io::Result<Settings> {
         let mut prefs = Settings::load()?;
-        Self::load(store)?.apply(&mut prefs);
+        if let Some(store) = store {
+            let local: Self = store.book_preferences_with_notice(|| {
+                notify("Could not read this book’s preferences. Using global reading settings.")
+            })?;
+            local.apply(&mut prefs);
+        }
         Ok(prefs)
     }
 }
@@ -214,6 +227,47 @@ mod tests {
             effective(&copy)?.pagination_mode,
             botui_core::PaginationMode::KeepWord
         );
+        Ok(())
+    }
+
+    #[test]
+    fn unreadable_preferences_survive_opening_and_explicit_edits() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let book = temp.path().join("reader.fb2");
+        fs::write(&book, b"same edition")?;
+        let state = LocalState::in_directory(&book, temp.path(), None)?;
+        let file = temp
+            .path()
+            .join(format!("{}.preferences", state.edition_id()));
+        let prefix = format!("{}.preferences.backup-", state.edition_id());
+        let mut records = Vec::new();
+        for input in [r#"{"theme":"#, r#"{"math_rendering":"future-mode"}"#] {
+            fs::write(&file, input)?;
+            let mut notice = false;
+            let old: BookSettings = state.book_preferences_with_notice(|| notice = true)?;
+            assert!(old == BookSettings::default() && notice);
+            assert_eq!(fs::read_to_string(&file)?, input);
+            state
+                .update_book_preferences(|prefs: &mut BookSettings| prefs.page_width = Some(43))?;
+            let expected: BookSettings = state.book_preferences()?;
+            assert_eq!(expected.page_width, Some(43));
+            records.push(input.to_owned());
+        }
+        let mut backups = fs::read_dir(temp.path())?
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().starts_with(&prefix))
+            .map(|e| fs::read_to_string(e.path()))
+            .collect::<io::Result<Vec<_>>>()?;
+        backups.sort();
+        records.sort();
+        assert_eq!(backups, records);
+        fs::write(&file, r#"{"future_option":{"font":24}}"#)?;
+        state.update_book_preferences(|prefs: &mut BookSettings| prefs.column_gap = Some(7))?;
+        let value: serde_json::Value = serde_json::from_slice(&fs::read(&file)?)?;
+        assert_eq!(value["future_option"]["font"], 24);
+        fs::remove_file(&file)?;
+        fs::create_dir(&file)?;
+        assert!(state.book_preferences::<BookSettings>().is_err());
         Ok(())
     }
 
