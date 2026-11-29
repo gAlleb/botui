@@ -1,47 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.1.34 — 2026-11-29
 
 - Keep BookOrbit card buttons in place when book details arrive, including the Reading log and Collections buttons.
-
 - Show the full shortcut reference in F1 from every library and reader. Search across formats, shelf and book-card commands, and configured key bindings.
-
 - Accept the displayed R shortcut to retry loading the next page of a catalog.
-
 - Show the Back (Q) and Local library (O) shortcuts on catalog shelves and book cards.
-
 - Preserve prices and inline code containing dollar signs on the same Markdown line. A malformed TeX delimiter can be followed by a working formula in the same paragraph.
-
 - Keep Markdown links, emphasis and inline code between prices when the same paragraph also contains dollar-delimited math.
-
 - Keep reading and keyboard input responsive at the first display equation while waiting for the terminal to report its graphics support. A resize during the query uses the new cell dimensions for the formula.
-
 - Preserve stacked MathML operands with a zero-width fraction bar in both text and graphical views. Copying a whole stack retains its vertical arrangement in TeX.
-
 - Apply the display-formula setting as soon as Reader settings close, including when switching back to text in the same book.
-
 - Select and copy individual operands in EPUB formulas written in TeX, including partial numbers in a fraction. Copying the whole formula preserves its TeX.
-
 - Open books with global reading settings if their edition preferences cannot be decoded. Keep the original preferences as a backup when the reader explicitly edits them.
-
 - Read inline and display TeX in Markdown, including formulas in tables. Select operands by their original source positions and switch to the original Markdown with F9.
-
 - Include the character under the mouse when a text selection ends between terminal motion events in reflowable books and PDFs.
-
 - Preserve both ends of a PDF selection when the mouse crosses onto a page whose text layer is still loading.
-
 - Find Greek words ending in sigma in PDF and DjVu text layers with either uppercase or lowercase queries.
-
 - Typeset display MathML and marked TeX using STIX Two Math on graphical terminals, with source-addressed selection and a text fallback for unsupported expressions and terminals.
-
 - Ignore interrupted history writes when listing recent books or reopening the last unfinished book.
-
 - Repaint PDF selection highlights using the visible pages as a long selection grows.
-
 - Keep long PDF text selections available for copying and Vim reselect, including passages that cross blank sheets after their page data leaves the cache.
-
 - Copy complete native MathML radicals and nested fractions with their operators and grouping, including operands nested in publisher styling rows.
-
 - Choose automatic, graphical or text display formulas in Reader settings, globally or for one EPUB or Markdown edition.
 
 ## 0.1.33 — 2026-11-24
