@@ -83,6 +83,8 @@ class Fixture(ThreadingHTTPServer):
         self.directory_ready.set()
         self.directory_tail_ready = threading.Event()
         self.directory_tail_ready.set()
+        self.details_ready = threading.Event()
+        self.details_ready.set()
         self.personal = {}
         self.requests = []
         self.token = TOKEN
@@ -254,6 +256,7 @@ class Handler(BaseHTTPRequestHandler):
         def send_page(items):
             return self.reply(200, {"items":items[page*size:(page+1)*size], "total":len(items), "page":page, "size":size})
         if url.path in [API+"/books/200",API+"/books/201"]:
+            assert self.server.details_ready.wait(timeout=12)
             idx=int(url.path.rsplit('/',1)[1]);b=self.server.card(idx-200)
             return self.reply(200,dict(title=b['title'],files=[dict(id=f["id"], contentVersion=getattr(self.server, "revision", "1")) for f in b["files"]],authors=[{"id":410,"name":a} for a in b["authors"]],description="<p>Letters from the northern lighthouse.</p>",publisher="Harbor Press",language="en",isbn13="9780000000002",seriesName="Beacon",seriesId=49,seriesIndex=2,libraryName="Port",readStatus={"status":self.server.statuses.get(idx,"unread"),"startedAt":None,"finishedAt":None}))
         if url.path.startswith(API + "/dashboard/scrollers/"):

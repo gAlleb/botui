@@ -4,6 +4,9 @@ from pathlib import Path
 import importlib.util, os, tempfile, threading, tomllib
 root=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location("shelf",root/"scripts/smoke-shelf.py");s=importlib.util.module_from_spec(spec);spec.loader.exec_module(s)
+def position(frame, label):
+    return next((row.index(label), y) for y, row in enumerate(frame.splitlines()) if label in row)
+
 def exercise(tmp, f):
     url=f"http://127.0.0.1:{f.server_port}/reader"
     # Use a recording desktop handler; never open windows on the developer's desktop.
@@ -21,8 +24,20 @@ def exercise(tmp, f):
         t.click("4 Libraries",frame);t.wait("Click folds tree without changing the shelf",lambda a:"▸ 4 Libraries" in a and s.LIBRARIES[32] not in a and s.BOOK in a)
         t.keys("Right");t.see(s.LIBRARIES[32]);t.keys("Left","F6");t.see("▸ 4 Libraries")
         assert tomllib.loads((tmp/"config/botui/config.toml").read_text())["bookorbit"]["libraries_collapsed"]
-        t.click(s.BOOK,t.see(s.BOOK))
-        t.see("[C View cover]")
+        f.details_ready.clear()
+        try:
+            t.click(s.BOOK,t.see(s.BOOK))
+            before = t.see("[A Collections]")
+            assert "[X Reset reading state]" not in before
+        finally:
+            f.details_ready.set()
+        after = t.see("[X Reset reading state]")
+        for label in ["[R Read]", "[D Save offline]", "[C View cover]", "[L Reading log]", "[A Collections]"]:
+            assert position(after, label) == position(before, label), label
+        # The user can point at Collections just before the details arrive.
+        t.click("[A Collections]", before)
+        t.see("No personal collections yet")
+        t.keys("Escape");t.see("[C View cover]")
         assert not (tmp/"opened-covers").exists()
         # The halfblock thumbnail is rendered only in the card's cover column.
         t.click("▀",t.see("▀"))
@@ -54,7 +69,12 @@ def exercise(tmp, f):
         t.click("2026-10-01 12:00 UTC",frame);t.see("Source    koreader");t.see("2026-10-01 12:10 UTC")
         t.keys("Escape");t.see("30 sessions");t.keys("Escape");t.see("Editions")
         assert not f.saved and not any(path.endswith('/serve') for _,path,_ in f.requests)
-        t.click("[H Put on hold]",t.see("[H Put on hold]"));t.see("Reading status: On hold")
+        reading = t.see("[H Put on hold]")
+        t.click("[H Put on hold]",reading);t.see("Reading status: On hold")
+        paused = t.see("[H Resume reading]")
+        assert position(reading, "[H Put on hold]") == position(paused, "[H Resume reading]")
+        for label in ["[X Reset reading state]", "[I Synopsis]", "[A Collections]", "[B Related books]"]:
+            assert position(reading, label) == position(paused, label), label
         t.keys("Escape");t.wait("Paused title is gone from Currently reading",lambda a:"Currently reading" in a and s.OTHER_BOOK not in a)
         t.keys("1");t.click(s.OTHER_BOOK,s.all_books(t));t.see("[H Resume reading]");t.keys("h");t.see("Reading status: Reading")
         t.keys("x");t.see("cannot be undone.");t.keys("Enter");t.see("Editions");assert f.statuses[201]=="reading"
@@ -69,4 +89,4 @@ if __name__=="__main__":
         th=threading.Thread(target=f.serve_forever,daemon=True);th.start()
         try:exercise(Path(d),f)
         finally:f.shutdown();th.join()
-    print("Passed folding navigation, native edition details, pause/resume and explicit reset without opening a book.")
+    print("Passed folding navigation, stable card buttons through metadata arrival and pause/resume, and explicit reading reset.")

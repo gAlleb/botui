@@ -15,6 +15,9 @@ use std::{
     io,
     sync::{Arc, mpsc::TryRecvError},
 };
+
+const RESUME_LABEL: &str = "[H Resume reading]";
+
 #[derive(Default)]
 pub(super) struct Card {
     pub id: u64,
@@ -182,21 +185,54 @@ impl Shelf {
         let files_y = (body.y + 18)
             .min(footer.saturating_sub((book.files.len() as u16).clamp(1, 5) + 1))
             .max(body.y);
-        // Reserve for all possible actions so an arriving metadata request cannot displace a click.
+        // The actions available before the details arrive must keep their mouse targets.
+        let mut controls = Vec::new();
+        if !book.files.is_empty() {
+            controls.extend([
+                ("[R Read]", Act::Read, true),
+                ("[D Save offline]", Act::Save, true),
+            ]);
+        }
+        controls.push(("[C View cover]", Act::Cover, true));
+        if self.session.is_some() {
+            let related = d.is_some_and(|v| {
+                v.authors.iter().any(|a| a.id.is_some())
+                    || v.series_id.is_some()
+                    || !v.series_memberships.is_empty()
+            });
+            controls.extend([
+                ("[L Reading log]", Act::Log, true),
+                ("[A Collections]", Act::Collections, true),
+                ("[X Reset reading state]", Act::Reset, d.is_some()),
+                (
+                    "[I Synopsis]",
+                    Act::More,
+                    d.is_some_and(|v| v.description.is_some()),
+                ),
+                ("[B Related books]", Act::Related, related),
+                (
+                    if status == Some("On hold") {
+                        RESUME_LABEL
+                    } else {
+                        "[H Put on hold]"
+                    },
+                    Act::Hold,
+                    matches!(status, Some("Reading" | "Rereading" | "On hold")),
+                ),
+            ]);
+        }
+        let slot_width = |label: &str, action: Act| {
+            if matches!(action, Act::Hold) {
+                RESUME_LABEL
+            } else {
+                label
+            }
+            .len() as u16
+        };
         let mut lines = 1;
         let mut used = 0;
-        for label in [
-            "[R Read]",
-            "[C View cover]",
-            "[D Save offline]",
-            "[H Resume reading]",
-            "[X Reset reading state]",
-            "[I Synopsis]",
-            "[L Reading log]",
-            "[B Related books]",
-            "[A Collections]",
-        ] {
-            let width = label.len() as u16;
+        for &(label, action, _) in &controls {
+            let width = slot_width(label, action);
             if used > 0 && used + width > body.width {
                 used = 0;
                 lines += 1;
@@ -273,43 +309,14 @@ impl Shelf {
             f.render_widget(Paragraph::new(msg).dim(), line(y));
         }
         y = actions_y;
-        let has_files = !book.files.is_empty();
         let mut x = body.x;
-        let mut controls = vec![];
-        if has_files {
-            controls.extend([("[R Read]", Act::Read), ("[D Save offline]", Act::Save)]);
-        }
-        controls.push(("[C View cover]", Act::Cover));
-        if matches!(status, Some("Reading" | "Rereading" | "On hold")) {
-            controls.push((
-                if status == Some("On hold") {
-                    "[H Resume reading]"
-                } else {
-                    "[H Put on hold]"
-                },
-                Act::Hold,
-            ));
-        }
-        if d.is_some() {
-            controls.push(("[X Reset reading state]", Act::Reset));
-        }
-        if d.and_then(|v| v.description.as_ref()).is_some() {
-            controls.push(("[I Synopsis]", Act::More));
-        }
-        if self.session.is_some() {
-            controls.push(("[L Reading log]", Act::Log));
-            controls.push(("[A Collections]", Act::Collections));
-        }
-        if d.is_some_and(|v| {
-            v.authors.iter().any(|a| a.id.is_some())
-                || v.series_id.is_some()
-                || !v.series_memberships.is_empty()
-        }) {
-            controls.push(("[B Related books]", Act::Related));
-        }
-        for (label, act) in controls {
+        for (label, act, available) in controls {
+            if !available {
+                continue;
+            }
             let w = label.len() as u16;
-            if x + w > body.right() {
+            let slot = slot_width(label, act);
+            if x + slot > body.right() {
                 x = body.x;
                 y += 1;
             }
@@ -319,7 +326,7 @@ impl Shelf {
             let r = Rect::new(x, y, w, 1);
             f.render_widget(Paragraph::new(label).cyan(), r);
             self.card.hits.push((r, act));
-            x += w + 1;
+            x += slot + 1;
         }
         y = files_y;
         if y > body.y {
