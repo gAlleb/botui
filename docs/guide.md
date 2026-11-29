@@ -277,6 +277,8 @@ EPUB data tables with column labels have thin dividers and an outer frame. One b
 
 Open a technical EPUB as you would a novel. The reader applies styles packaged with the edition, including merged table cells, side-by-side columns, lists and preformatted code. Equations in presentation MathML and TeX explicitly marked as math appear in the passage. A fraction has its numerator above its denominator. Press **Space r t** to open a table across the full window. Use the arrow keys or the buttons below the table to pan. **PgUp/PgDn** scroll by a screen and **Esc** returns to the same place in the book. Recognized column headings stay visible while scrolling.
 
+**F2 → Reader → Display formulas** selects the layout of standalone EPUB and Markdown equations. Choose **Text** for terminal characters or **Graphics** for typeset formulas. **Auto** uses graphics when the terminal and formula support them. Open this setting from the book to save the choice for that edition.
+
 The terminal supplies the typeface and cell size. Justified paragraphs keep natural spaces between words. Headings and right-aligned passages keep their alignment. The reader theme supplies the ink and paper colors.
 
 Search, footnotes, bookmarks and BookOrbit resume use the source text even when a table wraps differently.
@@ -422,6 +424,7 @@ page_width = 0 # 0 uses the full available column
 text_alignment = "left" # book, left, right, center, justify
 # heading_rules = false
 # hyphenation = false # English and Russian prose
+math_rendering = "auto" # standalone EPUB and Markdown formulas: auto, graphics, text
 column_gap = 4
 # First line of a prose paragraph in EPUB/FB2, in cells (0–8; 0 disables).
 paragraph_indent = 0
