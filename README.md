@@ -21,9 +21,10 @@ BOTUI is a terminal book reader for Linux. Read books, documents and comics from
 - Two-way BookOrbit sync for passage notes and highlights, including comment edits, colors and deletions
 - Text selection and bookmarks
 - Word definitions and translation through editable HTTP, OpenAI-compatible or local connections
-- Mouse controls, a Space command menu and an optional Vim cursor
-- EPUB equations and illustrations, plus a full-width table view with pinned column headings
-- Formatted Markdown with code highlighting and a source view
+- Mouse controls, a `Space` command menu, an optional Vim cursor and a searchable guide to all shortcuts with `F1`
+- Math in EPUB and Markdown. Display fractions, roots and matrices use terminal graphics when available, with a text fallback. Select and copy a whole formula or just part of it
+- EPUB illustrations and a full-width table view with pinned column headings
+- Markdown with syntax highlighting, tables and inline TeX, including formulas in table cells. Press `F9` to switch between the formatted document and its source
 - Local PDF auto-reload and SyncTeX navigation between a PDF and its LaTeX source. `Neovim · reuse window` mode: opens the missing editor or PDF window on the first jump, then reuses it in both directions.
 
 ## Screenshots
