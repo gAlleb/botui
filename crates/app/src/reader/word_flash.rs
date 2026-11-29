@@ -23,6 +23,10 @@ impl WordFlash {
         self.active = None;
     }
 
+    pub fn range(&self) -> Option<TextRange> {
+        self.active.map(|(range, _)| range)
+    }
+
     pub fn timeout(&self) -> Option<Duration> {
         self.active
             .map(|(_, end)| end.saturating_duration_since(Instant::now()))

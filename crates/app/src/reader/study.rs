@@ -27,6 +27,7 @@ pub(super) enum Command {
 }
 #[derive(Clone)]
 struct Cell {
+    graphic: bool,
     rect: Rect,
     source: TextRange,
 }
@@ -119,11 +120,20 @@ impl Study {
             let r = Rect::new(x, rect.y, cell.columns.len() as u16, 1).intersection(rect);
             if !r.is_empty() {
                 self.map.push(Cell {
+                    graphic: false,
                     rect: r,
                     source: cell.source,
                 });
             }
         }
+    }
+    pub fn replace_formula_cells(&mut self, area: Rect, hits: &[(Rect, TextRange)]) {
+        self.map.retain(|cell| !cell.rect.intersects(area));
+        self.map.extend(hits.iter().map(|&(rect, source)| Cell {
+            graphic: true,
+            rect,
+            source,
+        }));
     }
     fn hit(&self, p: Position, nearest: bool) -> Option<TextRange> {
         self.map
@@ -573,7 +583,7 @@ impl Study {
             .iter()
             .filter(|n| extent.is_some_and(|v| n.range().is_some_and(|r| r.intersects(v))))
             .collect();
-        for cell in &self.map {
+        for cell in self.map.iter().filter(|c| !c.graphic) {
             let note = notes
                 .iter()
                 .rev()
@@ -822,6 +832,7 @@ mod tests {
         let other = Anchor { block: 1, byte: 0 };
         let rect = Rect::new(4, 2, 1, 1);
         study.map.push(Cell {
+            graphic: false,
             rect,
             source: doc.character_at(at).unwrap(),
         });
@@ -856,6 +867,7 @@ mod tests {
 
         // A changed page split may instead put a different paragraph there.
         study.map.push(Cell {
+            graphic: false,
             rect,
             source: doc.character_at(other).unwrap(),
         });

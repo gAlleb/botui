@@ -313,7 +313,7 @@ fn paint_lines<const GROUPED: bool>(
                 let top = node.absolute_position(0., 0.).y;
                 let bottom = top + node.final_layout().size.height;
                 let band = (top / ROW).round() as usize..(bottom / ROW).round() as usize;
-                if band.len() > 1 {
+                if !band.is_empty() {
                     equations.push(band);
                 }
                 // Quantize the origin of the equation once. Otherwise moving a

@@ -229,6 +229,7 @@ pub(crate) struct Picture {
     sliced: RefCell<Option<(CellStrip, kitty_lifetime::Managed<SlicedProtocol>)>>,
     inline_kitty: RefCell<Option<kitty_lifetime::InlineImage>>,
     source: DynamicImage,
+    pub(crate) formula_hits: Vec<([f32; 4], botui_core::TextRange)>,
     is_cover: bool,
     strip: RefCell<Option<(StripKey, Box<Picture>)>>,
     strip_cells: RefCell<Option<(CellStrip, image::RgbImage)>>,
@@ -246,6 +247,7 @@ impl Picture {
             sliced: Default::default(),
             inline_kitty: Default::default(),
             source,
+            formula_hits: Vec::new(),
             is_cover: false,
             strip: Default::default(),
             strip_cells: Default::default(),
@@ -352,6 +354,43 @@ impl Picture {
             size.height.into(),
         );
         Some(visible)
+    }
+
+    /// Cell-aligned formula rasters never need the illustration protocol's
+    /// auxiliary placements for scaling. Use their actual virtual grid on Kitty.
+    pub(crate) fn draw_formula(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        picker: &Picker,
+        first: u16,
+        rows: u16,
+    ) -> Option<Rect> {
+        if picker.protocol_type() != ProtocolType::Kitty {
+            return self.draw_inline(frame, area, picker, first, rows);
+        }
+        if area.width > MAX_INLINE_CELLS || rows > MAX_INLINE_CELLS {
+            return None;
+        }
+        self.refresh_resolution(picker);
+        let key = CellStrip {
+            scan: false,
+            width: area.width,
+            rows: u32::from(rows),
+            x: Crop::default().x,
+            zoom: Crop::default().percent,
+        };
+        self.prepare_sliced(picker, key);
+        let rendition = self.sliced.borrow();
+        let (_, protocol) = rendition.as_ref()?;
+        // Kitty encodes the image and placement IDs in cell colors. The text
+        // underneath may have style, underline color or presentation flags.
+        frame.render_widget(ratatui::widgets::Clear, area);
+        frame.render_widget(
+            SlicedImage::new(protocol, (0, -(first as i16)).into()),
+            area,
+        );
+        Some(area)
     }
 
     fn prepare_inline_kitty(&self, picker: &Picker) {

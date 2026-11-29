@@ -113,6 +113,17 @@ impl Covers {
         fetch: impl FnOnce() -> botui_bookorbit::Result<Option<Vec<u8>>> + Send + 'static,
         decode: impl FnOnce(Vec<u8>) -> Option<Picture> + Send + 'static,
     ) {
+        self.request_picture(id, prefetch, move || {
+            fetch().map(|bytes| bytes.and_then(decode))
+        });
+    }
+
+    pub fn request_picture(
+        &mut self,
+        id: u64,
+        prefetch: bool,
+        load: impl FnOnce() -> Loaded + Send + 'static,
+    ) {
         if self
             .images
             .get(&id)
@@ -133,7 +144,7 @@ impl Covers {
         let request = Request {
             id,
             load: Box::new(move || {
-                let _ = sender.send(fetch().map(|bytes| bytes.and_then(decode)));
+                let _ = sender.send(load());
             }),
         };
         self.workers

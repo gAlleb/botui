@@ -1,5 +1,6 @@
 //! Adapt mathematical typography to a fixed terminal cell. Keep token owners
 //! in the layout DOM so transformed digits still refer to their EPUB source.
+pub(super) use crate::display_math::display_formulas;
 use botui_core::publisher::SourceText;
 use scraper::{ElementRef, Html, Node, node::Text};
 

@@ -232,6 +232,7 @@ pub(super) fn chapter(
             || compact_structure(e.value())
     });
     super::tex::convert(dom);
+    let formulas = super::math_text::display_formulas(dom, &sources);
     super::math_text::prepare(dom, &mut sources, &mut replacements);
     // scraper serializes HTML void elements such as <img> and <br> without
     // XML closing tags. Select the HTML parser even when the root declares XHTML.
@@ -249,6 +250,7 @@ pub(super) fn chapter(
     let html = format!("<!doctype html>\n{}", dom.root_element().html());
     let mut chapter = Chapter::new(blocks.len(), html, member, sheets, sources);
     chapter.clipboard_replacements = replacements;
+    chapter.formulas = formulas;
     chapter.images = images;
     chapter.tables = tables;
     chapter.preserve_structure = preserve_structure;

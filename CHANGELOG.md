@@ -4,6 +4,8 @@
 
 - Find Greek words ending in sigma in PDF and DjVu text layers with either uppercase or lowercase queries.
 
+- Typeset display MathML and marked TeX using STIX Two Math on graphical terminals, with source-addressed selection and a text fallback for unsupported expressions and terminals.
+
 - Ignore interrupted history writes when listing recent books or reopening the last unfinished book.
 
 - Keep long PDF text selections available for copying and Vim reselect, including passages that span a blank sheet.

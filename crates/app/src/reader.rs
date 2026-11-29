@@ -2,6 +2,7 @@ mod annotations;
 pub(crate) mod bookmarks;
 pub(crate) mod clipboard;
 pub(crate) mod controls;
+mod formulas;
 mod layout;
 mod links;
 mod mark_list;
@@ -154,6 +155,8 @@ struct Reader {
     history: Vec<HistoryPosition>,
     future: Vec<HistoryPosition>,
     source: std::path::PathBuf,
+    formulas: formulas::Formulas,
+    math_rendering: crate::settings::MathRendering,
     illustrations: Option<crate::shelf::covers::Covers>,
     doc: std::sync::Arc<Document>,
     pager: Pager,
@@ -228,6 +231,7 @@ impl Reader {
                         );
                     }
                 }
+                self.formulas.map(&mut self.study);
             }
         }
         let link = if let Event::Mouse(m) = event {
@@ -353,6 +357,8 @@ impl Reader {
             history: vec![],
             future: vec![],
             source: source.into(),
+            formulas: Default::default(),
+            math_rendering: settings.math_rendering,
             illustrations: None,
             doc: std::sync::Arc::new(doc),
             pager,
@@ -448,6 +454,7 @@ impl Reader {
         term: &AppTerminal,
         settings: &crate::settings::Settings,
     ) -> io::Result<()> {
+        self.math_rendering = settings.math_rendering;
         let size = term.size()?;
         let screen = Rect::new(0, 0, size.width, size.height);
         let (_, reading_frame, _) = self.reading_panes(screen);
@@ -490,7 +497,9 @@ impl Reader {
     fn draw_resource_background(&mut self, frame: &mut Frame) -> bool {
         self.draw(frame, None);
         self.pager.start_pagination();
-        self.pager.is_paginating() || self.illustrations.as_ref().is_some_and(|p| p.busy())
+        self.pager.is_paginating()
+            || self.formulas.busy()
+            || self.illustrations.as_ref().is_some_and(|p| p.busy())
     }
 
     fn reading_panes(&mut self, screen: Rect) -> (Rect, crate::appearance::ReadingFrame, Rect) {
@@ -726,6 +735,21 @@ impl Reader {
         }
         if let Some(pictures) = &mut self.illustrations {
             pictures.finish_frame();
+        }
+        self.formulas.draw(
+            frame,
+            &self.doc,
+            &view,
+            text,
+            reading_theme,
+            self.math_rendering,
+            self.pager.reflow_options().typography.alignment,
+            &self.study,
+            &self.search,
+            self.word_flash.range(),
+        );
+        if self.study.mapping() {
+            self.formulas.map(&mut self.study);
         }
         self.study.extend_drag();
         self.study.paint(frame);
@@ -1887,8 +1911,9 @@ pub fn read_server(
                     reader.flush(&mut state, notices);
                     last_save = Instant::now();
                 }
-                let images =
-                    viewer.busy() || reader.illustrations.as_ref().is_some_and(|p| p.busy());
+                let images = viewer.busy()
+                    || reader.formulas.busy()
+                    || reader.illustrations.as_ref().is_some_and(|p| p.busy());
                 let drag_direction = reader.study.drag_direction(reader.text_rect);
                 let timeout = reader
                     .dirty

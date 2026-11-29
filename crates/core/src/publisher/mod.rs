@@ -317,6 +317,14 @@ impl TextSpan {
     }
 }
 
+/// Original display MathML and the source addresses of its numbered tokens.
+#[derive(Clone, Debug)]
+pub struct DisplayFormula {
+    pub markup: String,
+    pub range: super::TextRange,
+    pub tokens: Vec<Vec<super::TextRange>>,
+}
+
 pub type ClipboardReplacements = std::collections::BTreeMap<usize, Vec<(Range<usize>, String)>>;
 
 #[derive(Clone, Debug)]
@@ -326,6 +334,7 @@ pub struct Chapter {
     pub images: Vec<Option<usize>>,
     pub preserve_structure: bool,
     pub tables: Vec<DataTable>,
+    pub formulas: BTreeMap<Anchor, Arc<DisplayFormula>>,
     /// Display substitutions indexed by canonical source byte range, used only when copying.
     pub clipboard_replacements: ClipboardReplacements,
     html: Arc<str>,
@@ -349,6 +358,7 @@ impl Chapter {
             sources,
             images: Vec::new(),
             tables: Vec::new(),
+            formulas: Default::default(),
             clipboard_replacements: Default::default(),
             preserve_structure: false,
         }

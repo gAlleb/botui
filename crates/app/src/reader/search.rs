@@ -41,6 +41,14 @@ impl Search {
     pub fn highlighted(&self) -> bool {
         !self.hidden && !self.hits.is_empty()
     }
+    pub fn marks_line(&self, line: &PageLine) -> bool {
+        !self.hidden
+            && self.hits.get(self.selected).is_some_and(|hit| {
+                self.index
+                    .as_ref()
+                    .is_some_and(|index| index.visible_range(hit, line).is_some())
+            })
+    }
     pub fn hide(&mut self) {
         self.hidden = true;
     }

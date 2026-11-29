@@ -245,7 +245,7 @@ pub struct PageLine {
     pub surfaces: Vec<Surface>,
     pub table_header: bool,
     /// Row within a display equation and its total rendered height.
-    equation: (u16, u16),
+    pub equation: (u16, u16),
     chapter_start: bool,
     /// A terminal-cell hyphen inserted by the prose wrapper.
     discretionary_hyphen: bool,
