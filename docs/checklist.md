@@ -102,9 +102,9 @@ The canvas regression compares grouped rendering with individual shaping cluster
 - **PDF and DjVu.** Image-only pages are readable. Search requires an existing text layer. The server syncs the page number, and the device also saves the scroll offset.
 - Local PDFs support forward and inverse SyncTeX navigation. [Commands and editor setup](guide.md#formats)
 
-## Next reader improvements
+### BookOrbit annotation limits
 
-1. **Extended annotation positions.** Whole-page notes and ranges across PDF pages / EPUB spine documents remain local. Exact CFI ranges and single-page PDF text highlights sync through BookOrbit. The owner confirmed EPUB highlights in the basic colors and multiline comment exchange on the live server; PDF, offline and conflict checks use a test server.
+Whole-page notes and ranges across PDF pages / EPUB spine documents remain local. Exact CFI ranges and single-page PDF text highlights sync through BookOrbit. The owner confirmed EPUB highlights in the basic colors and multiline comment exchange on the live server; PDF, offline and conflict checks use a test server.
 
 ### Terminal and device checks
 
