@@ -348,6 +348,53 @@ fn markdown_code(
     out
 }
 
+// CommonMark can pair a price's dollar with one inside a later code sample.
+// Escape just such an opening delimiter for the parser. Record each inserted
+// backslash's input offset so all events still address the original Markdown.
+fn protect_code_dollars(raw: &str, options: Options) -> (Cow<'_, str>, Vec<usize>) {
+    if !raw.contains('$') || !raw.contains('`') {
+        return (Cow::Borrowed(raw), Vec::new());
+    }
+    let mut escaped = String::new();
+    let mut inserted = Vec::new();
+    let mut copied = 0;
+    let mut previous = 0;
+    for (event, code) in Parser::new_ext(raw, options - Options::ENABLE_MATH).into_offset_iter() {
+        if !matches!(event, Event::Code(_)) || !raw[code.clone()].contains('$') {
+            continue;
+        }
+        // Parse disjoint slices so a broken first code sample cannot hide a
+        // second price and sample later in the same paragraph.
+        let start = previous;
+        previous = code.end;
+        if !raw[start..code.start].contains('$') {
+            continue;
+        }
+        for (event, span) in Parser::new_ext(&raw[start..code.end], options).into_offset_iter() {
+            let delimiters = match event {
+                Event::InlineMath(_) => 1,
+                Event::DisplayMath(_) => 2,
+                _ => continue,
+            };
+            if start + span.start < code.start && start + span.end > code.start {
+                let opener = start + span.start;
+                for at in opener..opener + delimiters {
+                    escaped.push_str(&raw[copied..at]);
+                    inserted.push(escaped.len());
+                    escaped.push('\\');
+                    copied = at;
+                }
+            }
+        }
+    }
+    if inserted.is_empty() {
+        (Cow::Borrowed(raw), inserted)
+    } else {
+        escaped.push_str(&raw[copied..]);
+        (Cow::Owned(escaped), inserted)
+    }
+}
+
 // CommonMark consumes the backslash in LaTeX's alternate delimiters. Identify
 // paired escapes in prose before the final parse, then let the math parser
 // shield their contents from emphasis, links and other inline markup. Two
@@ -381,7 +428,7 @@ fn math_input(raw: &str, options: Options) -> Cow<'_, str> {
                     continue;
                 }
                 match (ch, open) {
-                    (b'(' | b'[', None) => open = Some((at, ch)),
+                    (b'(' | b'[', _) => open = Some((at, ch)),
                     (b')', Some((start, b'('))) | (b']', Some((start, b'['))) => {
                         let normalized = input.to_mut();
                         normalized.replace_range(start..start + 2, "$$");
@@ -408,13 +455,40 @@ fn math_input(raw: &str, options: Options) -> Cow<'_, str> {
     // neighbouring dollar can prevent the synthetic pair from parsing. Leave
     // such syntax to CommonMark with its original punctuation.
     if !candidates.is_empty() {
-        for (event, range) in Parser::new_ext(&input, options).into_offset_iter() {
-            if matches!(event, Event::DisplayMath(_))
-                && let Ok(i) = candidates.binary_search_by_key(&range.start, |(r, _, _)| r.start)
-                && candidates[i].0.end == range.end
-            {
-                candidates[i].2 = true;
+        let identify = |input: &str, candidates: &mut [(Range<usize>, usize, bool)]| {
+            for (_, _, parsed) in candidates.iter_mut() {
+                *parsed = false;
             }
+            for (event, range) in Parser::new_ext(input, options).into_offset_iter() {
+                if matches!(event, Event::DisplayMath(_))
+                    && let Ok(i) =
+                        candidates.binary_search_by_key(&range.start, |(r, _, _)| r.start)
+                    && candidates[i].0.end == range.end
+                {
+                    candidates[i].2 = true;
+                }
+            }
+        };
+        identify(&input, &mut candidates);
+        // Broken delimiters can pair across valid neighbors. Remove pairs that
+        // cannot parse even by themselves, then recheck the surviving pairs in
+        // their actual paragraph, list or block quote.
+        let original_count = candidates.len();
+        candidates.retain(|(range, _, parsed)| {
+            if *parsed
+                || Parser::new_ext(&input[range.clone()], options)
+                    .into_offset_iter()
+                    .any(|(e, r)| matches!(e, Event::DisplayMath(_)) && r == (0..range.len()))
+            {
+                return true;
+            }
+            for at in [range.start, range.end - 2] {
+                input.to_mut().replace_range(at..at + 2, &raw[at..at + 2]);
+            }
+            false
+        });
+        if candidates.len() != original_count && !candidates.is_empty() {
+            identify(&input, &mut candidates);
         }
         for block in candidates.chunk_by(|a, b| a.1 == b.1) {
             if block.iter().any(|(_, _, parsed)| !parsed) {
@@ -446,9 +520,12 @@ fn parse(raw: String, fallback: &str) -> Document {
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_GFM
         | Options::ENABLE_MATH;
-    let input = math_input(&raw, options);
+    let (protected, inserted) = protect_code_dollars(&raw, options);
+    let original = |byte| byte - inserted.partition_point(|&at| at < byte);
+    let input = math_input(&protected, options);
     let mut has_math = false;
     for (event, range) in Parser::new_ext(&input, options).into_offset_iter() {
+        let range = original(range.start)..original(range.end);
         if matches!(
             &event,
             Event::Start(
@@ -765,6 +842,68 @@ Valid \(x^2\).
 ```";
         let parsed = math_input(raw, Options::ENABLE_MATH);
         assert_eq!(parsed, raw.replace(r"\(x^2\)", "$$x^2$$"));
+    }
+
+    #[test]
+    fn code_prices_and_malformed_delimiters_preserve_nearby_math_and_its_addresses() {
+        let raw = r#"Cost $5, code `$x$`, formula $y^2$.
+
+Cost $15, example `$q$`, then $20 and `$r$`,tax$.
+
+Broken \(oops then a valid \(a^2\).
+
+Broken \(x_{\) and valid \(b^2\).
+
+| Cost and example | Formula |
+| --- | --- |
+| $10 and `$z$` | \(c^2\) |
+
+> \[
+> \frac{1}{2}
+> \]"#;
+        let doc = parse(raw.into(), "math");
+        let pager = Pager::new(&doc, 80, 60, LayoutMode::Single);
+        let lines = pager.lines(0);
+        let visible = lines
+            .iter()
+            .map(|line| line.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        for expected in [
+            "Cost $5, code $x$, formula y².",
+            "Cost $15, example $q$, then $20 and $r$,tax$.",
+            "Broken (oops then a valid a².",
+            "Broken (x_{) and valid b².",
+            "$10 and $z$",
+            "c²",
+        ] {
+            assert!(visible.contains(expected), "missing {expected}: {visible}");
+        }
+        assert_eq!(doc.styled[&0].formulas.len(), 1, "{visible}");
+        for text in ["$5", "$x$", "a^2", "b^2", "$z$", "c^2"] {
+            let range = pager.search_index(&doc).matches(text);
+            assert_eq!(range.len(), 1, "{text}");
+            assert_eq!(range[0].anchor.byte, raw.find(text).unwrap(), "{text}");
+        }
+        for code in ["$x$", "$z$", "$q$", "$r$"] {
+            let at = raw.find(code).unwrap();
+            let cells: Vec<_> = lines
+                .iter()
+                .flat_map(|line| line.text_cells(&doc))
+                .filter(|cell| (at..at + code.len()).contains(&cell.source.start.byte))
+                .collect();
+            assert_eq!(cells.len(), code.len(), "{code}");
+            assert_eq!(
+                doc.clipboard_text(
+                    cells
+                        .first()
+                        .unwrap()
+                        .source
+                        .union(cells.last().unwrap().source)
+                ),
+                code
+            );
+        }
     }
 
     #[test]
