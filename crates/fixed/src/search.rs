@@ -36,6 +36,11 @@ fn normalize(text: &str) -> String {
 // Collapse whitespace and case while retaining original UTF-8 boundaries. PDF
 // phrases may cross a printed line; Unicode lowercasing can change byte lengths.
 type ByteMap = Vec<(Range<usize>, Range<usize>)>;
+fn search_letter(c: char) -> std::char::ToLowercase {
+    // The two lowercase forms of sigma represent the same letter in a search.
+    (if c == 'ς' { 'σ' } else { c }).to_lowercase()
+}
+
 fn folded(text: &str) -> (String, ByteMap) {
     let mut value = String::new();
     let mut mapping = Vec::new();
@@ -48,7 +53,7 @@ fn folded(text: &str) -> (String, ByteMap) {
         if space {
             value.push(' ');
         } else {
-            value.extend(c.to_lowercase());
+            value.extend(search_letter(c));
         }
         mapping.push((start..value.len(), byte..byte + c.len_utf8()));
     }
@@ -60,7 +65,7 @@ impl TextLayer {
         self.pages.get(page.checked_sub(1)? as usize)
     }
     pub fn find(&self, query: &str, cancel: &AtomicBool) -> Vec<PageMatch> {
-        let query = normalize(query).to_lowercase();
+        let query: String = normalize(query).chars().flat_map(search_letter).collect();
         if query.is_empty() {
             return vec![];
         }
@@ -224,6 +229,24 @@ mod tests {
             "Маяк\nу моря"
         );
         assert!(layer.find("маяк", &AtomicBool::new(true)).is_empty());
+    }
+
+    #[test]
+    fn greek_search_matches_final_sigma_and_preserves_printed_spelling() {
+        let text = "İ · ΚΟΣΜΟΣ κόσμος";
+        let layer = TextLayer {
+            pages: vec![PageText {
+                text: text.into(),
+                ..Default::default()
+            }],
+        };
+        for query in ["ΚΟΣΜΟΣ", "κοσμος", "κοσμοσ"] {
+            let hits = layer.find(query, &AtomicBool::new(false));
+            assert_eq!(hits.len(), 1);
+            assert_eq!(&text[hits[0].bytes.clone()], "ΚΟΣΜΟΣ");
+        }
+        let hits = layer.find("ΚΌΣΜΟΣ", &AtomicBool::new(false));
+        assert_eq!(&text[hits[0].bytes.clone()], "κόσμος");
     }
 
     #[test]
