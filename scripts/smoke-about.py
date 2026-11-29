@@ -13,6 +13,8 @@ spec.loader.exec_module(shelf)
 exe = Path(os.environ.get("BOTUI_TEST_BIN", root / "target/debug/botui"))
 notice = subprocess.check_output([exe, "--license"], text=True)
 assert (root / "LICENSE").read_text() in notice
+for path in ("docs/licenses/formulary-MIT.txt", "crates/app/assets/stix/OFL.txt"):
+    assert (root / path).read_text() in notice
 assert notice.startswith("BOTUI · GPL-3.0-or-later")
 
 with tempfile.TemporaryDirectory(prefix="botui-about-") as tmp:

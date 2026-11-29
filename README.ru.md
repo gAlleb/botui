@@ -762,3 +762,5 @@ GitHub Actions запускает обе проверки перед сборк�
 BOTUI и собственные обложки-заглушки распространяются под [GPL-3.0-or-later](LICENSE). Права на обложки из книг и каталогов сохраняются за их правообладателями.
 
 Декодер RAR [rars](https://github.com/bitplane/rars) распространяется под [Apache-2.0](docs/licenses/rars-Apache-2.0.txt). Уведомления о компонентах доступны в **F2 → Legal**, через `botui --license` и в [docs/licenses](docs/licenses/).
+
+Блочные формулы рисует [Formulary](https://github.com/ophymx/formulary) со встроенным шрифтом [STIX Two Math](crates/app/assets/stix/OFL.txt).

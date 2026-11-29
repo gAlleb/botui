@@ -525,8 +525,10 @@ fn run() -> Result<()> {
     let start = arguments()?;
     if matches!(start, Start::License) {
         print!(
-            "BOTUI · GPL-3.0-or-later\n\n{}",
-            include_str!("../../../LICENSE")
+            "BOTUI · GPL-3.0-or-later\n\n{}\nFormulary\n{}\nSTIX Two Math\n{}",
+            include_str!("../../../LICENSE"),
+            include_str!("../../../docs/licenses/formulary-MIT.txt"),
+            include_str!("../assets/stix/OFL.txt")
         );
         return Ok(());
     }

@@ -35,11 +35,12 @@ pub fn legal(f: &mut Frame, area: Rect, offset: &mut usize) -> usize {
         offset,
         vec![
             Line::from("BOTUI · GNU GPL version 3 or later").bold(),
-            Line::from("Read the full license with botui --license."),
             Line::from(
                 "Markdown parsing: pulldown-cmark (MIT). Uses the built-in ebook layout engine.",
             ),
             Line::from("Built-in RAR decoding: rars (Apache-2.0). No external unpacker required."),
+            Line::from("Display formulas: Formulary (MIT) and STIX Two Math (OFL-1.1)."),
+            Line::from("Read the full license with botui --license."),
         ],
     )
 }

@@ -762,3 +762,5 @@ Thanks to [Bookokrat](https://github.com/bugzmanov/bookokrat) and [BookOrbit](ht
 BOTUI and its generated book jackets use [GPL-3.0-or-later](LICENSE). Covers supplied by books and catalogs retain their original rights.
 
 The RAR decoder [rars](https://github.com/bitplane/rars) uses [Apache-2.0](docs/licenses/rars-Apache-2.0.txt). Component notices are available in **F2 → Legal**, through `botui --license` and in [docs/licenses](docs/licenses/).
+
+Display formulas use [Formulary](https://github.com/ophymx/formulary) and the bundled [STIX Two Math font](crates/app/assets/stix/OFL.txt).
