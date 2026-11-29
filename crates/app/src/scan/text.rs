@@ -80,6 +80,11 @@ pub(super) fn location(
         crop,
     }
 }
+#[derive(Clone, Copy)]
+struct PagePoint {
+    view: View,
+    pointer: Pointer,
+}
 struct MarkedPage {
     key: (u64, Vec<ColoredBounds>),
     picture: Picture,
@@ -95,9 +100,9 @@ pub(super) struct Text {
     drag: bool,
     dragged: bool,
     note_pending: bool,
-    clicks: Option<(Pointer, Instant, u8)>,
-    pending: Option<Pointer>,
-    pending_end: Option<Pointer>,
+    clicks: Option<(PagePoint, Instant, u8)>,
+    pending: Option<PagePoint>,
+    pending_end: Option<PagePoint>,
     auto_cursor: bool,
     pending_visual: bool,
     context_pending: Option<ContextPoint>,
@@ -250,6 +255,7 @@ impl Text {
             self.search_cursor_pending = true;
             self.start = None;
             self.pending = None;
+            self.pending_end = None;
             self.pending_visual = false;
             self.reveal = None;
         }
@@ -335,35 +341,24 @@ impl Text {
         {
             self.cursor = None;
         }
-        if let Some(p) = self.pending {
-            if let Some(view) = self.views.iter().find(|v| v.screen.contains(p.cell)) {
-                if let Some(result) = self.cache.get(&view.page) {
-                    self.message = match result {
-                        Ok(t) if t.units().is_empty() => {
-                            "This page has no embedded text layer".into()
-                        }
-                        Err(e) => e.clone(),
-                        _ => String::new(),
-                    };
-                    self.cursor = self.hit(p, self.pending_end.is_some());
-                    self.start = self.cursor;
-                    if self.cursor.is_some()
-                        && let Some(end) = self.pending_end.take()
-                    {
-                        self.cursor = self.hit(end, true).or(self.cursor);
-                    }
-                    if !self.dragged
-                        && !self.drag
-                        && self.cursor.is_some()
-                        && self.active_note().is_none()
-                    {
-                        self.select_word();
-                    }
-                    self.pending = None;
-                }
-            } else {
-                self.pending = None;
+        if let Some(press) = self.pending
+            && let Some(result) = self.cache.get(&press.view.page)
+        {
+            self.message = match result {
+                Ok(t) if t.units().is_empty() => "This page has no embedded text layer".into(),
+                Err(e) => e.clone(),
+                _ => String::new(),
+            };
+            self.cursor = self.hit(press, self.dragged);
+            self.start = self.cursor;
+            self.pending = None;
+            if !self.dragged && !self.drag && self.cursor.is_some() && self.active_note().is_none()
+            {
+                self.select_word();
             }
+        }
+        if let Some(end) = self.pending_end {
+            self.extend_to(end);
         }
         if self.auto_cursor && self.cursor.is_none() && self.pending.is_none() {
             self.cursor = self.views.iter().find_map(|v| {
@@ -400,15 +395,22 @@ impl Text {
         self.prepare_visible(path);
     }
     pub fn prepare_visible(&mut self, path: &Path) {
+        // A released pointer can belong to a page whose text is still loading.
+        // Keep the original page and geometry even if the viewport moves meanwhile.
+        let pending = [self.pending, self.pending_end]
+            .into_iter()
+            .flatten()
+            .map(|p| p.view.page);
+        let mut pages = pending.chain(self.views.iter().map(|v| v.page));
         if self
             .job
             .as_ref()
-            .is_some_and(|(p, _)| !self.views.iter().any(|v| v.page == *p))
+            .is_some_and(|(page, _)| !pages.clone().any(|p| p == *page))
         {
             self.job = None;
         }
         if self.job.is_none()
-            && let Some(page) = self.views.iter().map(|v| v.page).find(|p| {
+            && let Some(page) = pages.find(|p| {
                 self.cache
                     .get(p)
                     .is_none_or(|v| v.as_ref().is_ok_and(|t| !t.interactive))
@@ -466,6 +468,8 @@ impl Text {
                 .map(|ends| ends.map(|(a, b)| a.page.min(b.page)..=a.page.max(b.page)));
             self.cache.retain(|p, layer| {
                 let keep = self.views.iter().any(|v| v.page == *p)
+                    || self.pending.is_some_and(|pos| pos.view.page == *p)
+                    || self.pending_end.is_some_and(|pos| pos.view.page == *p)
                     || selected.iter().flatten().any(|range| range.contains(p))
                     || self.search_at.is_some_and(|(a, _)| a.page == *p);
                 if !keep {
@@ -530,9 +534,16 @@ impl Text {
             .units()
             .get(at.index)
     }
-    fn hit(&self, pointer: Pointer, nearest: bool) -> Option<WordAt> {
+    fn page_point(&self, pointer: Pointer) -> Option<PagePoint> {
+        let view = *self
+            .views
+            .iter()
+            .find(|v| v.screen.contains(pointer.cell))?;
+        Some(PagePoint { view, pointer })
+    }
+    fn hit(&self, point: PagePoint, nearest: bool) -> Option<WordAt> {
+        let PagePoint { view, pointer } = point;
         let p = pointer.cell;
-        let view = self.views.iter().find(|v| v.screen.contains(p))?;
         let (x, y) = view.pointer(pointer)?;
         let text = self.cache.get(&view.page)?.as_ref().ok()?;
         let mut closest = None;
@@ -561,16 +572,30 @@ impl Text {
         closest
     }
     fn drag_to(&mut self, pointer: Pointer) {
-        if self.pending.is_some() {
-            self.pending_end = Some(pointer);
-        }
+        let Some(end) = self.page_point(pointer) else {
+            return;
+        };
         if self.start.is_none()
             && let Some((press, _, _)) = self.clicks
         {
             self.start = self.hit(press, true);
         }
-        if self.start.is_some()
-            && let Some(at) = self.hit(pointer, true)
+        self.extend_to(end);
+    }
+    fn extend_to(&mut self, end: PagePoint) {
+        self.pending_end = Some(end);
+        if self.pending.is_some() {
+            return;
+        }
+        let Some(layer) = self.cache.get(&end.view.page) else {
+            return;
+        };
+        self.pending_end = None;
+        if let Err(error) = layer {
+            self.message.clone_from(error);
+            self.cursor = None;
+        } else if self.start.is_some()
+            && let Some(at) = self.hit(end, true)
         {
             self.cursor = Some(at);
         }
@@ -587,6 +612,9 @@ impl Text {
         &self,
         include_spaces: bool,
     ) -> Option<(TextRange, String, Vec<PdfRegion>)> {
+        if self.pending.is_some() || self.pending_end.is_some() {
+            return None;
+        }
         let (a, b) = self.ends()?;
         let mut quote = String::new();
         let mut regions = Vec::new();
@@ -752,9 +780,9 @@ impl Text {
                 match m.kind {
                     MouseEventKind::Down(MouseButton::Right) => {
                         self.note_pending = false;
-                        if !self.views.iter().any(|v| v.screen.contains(p)) {
-                            return None;
-                        }
+                        let target = self.page_point(p.into())?;
+                        self.pending = None;
+                        self.pending_end = None;
                         self.enabled = true;
                         self.keys.reset();
                         // Keep the original PDF point, including sub-cell mouse precision.
@@ -763,7 +791,7 @@ impl Text {
                             at: p,
                             source: self.source_point(Some(p), None),
                         });
-                        if let Some(hit) = self.hit(p.into(), false) {
+                        if let Some(hit) = self.hit(target, false) {
                             let inside = self
                                 .start
                                 .zip(self.cursor)
@@ -775,7 +803,7 @@ impl Text {
                         } else {
                             self.cursor = None;
                             self.start = None;
-                            self.pending = Some(p.into());
+                            self.pending = Some(target);
                         }
                         Some(Action::None)
                     }
@@ -786,9 +814,7 @@ impl Text {
                         if let Some((_, a)) = self.buttons.iter().find(|(r, _)| r.contains(p)) {
                             return Some(*a);
                         }
-                        if !self.views.iter().any(|v| v.screen.contains(p)) {
-                            return None;
-                        }
+                        let target = self.page_point(p.into())?;
                         self.activate();
                         self.normal = false;
                         self.auto_cursor = false;
@@ -801,11 +827,13 @@ impl Text {
                         let count = self
                             .clicks
                             .filter(|(old, t, _)| {
-                                old.cell == p && t.elapsed() < Duration::from_millis(450)
+                                old.pointer.cell == p
+                                    && old.view == target.view
+                                    && t.elapsed() < Duration::from_millis(450)
                             })
                             .map_or(1, |(_, _, n)| n % 3 + 1);
-                        self.clicks = Some((p.into(), Instant::now(), count));
-                        self.cursor = self.hit(p.into(), false);
+                        self.clicks = Some((target, Instant::now(), count));
+                        self.cursor = self.hit(target, false);
                         self.start = self.cursor;
                         if let Some(at) = self.cursor {
                             if count == 3 {
@@ -814,7 +842,7 @@ impl Text {
                                 self.select_word();
                             }
                         } else {
-                            self.pending = Some(p.into());
+                            self.pending = Some(target);
                         }
                         Some(Action::None)
                     }
@@ -827,7 +855,9 @@ impl Text {
                         self.drag = false;
                         let end = Pointer::from(p);
                         // A fast sweep can arrive as a press and a release only.
-                        self.dragged |= self.clicks.is_some_and(|(press, _, _)| press != end);
+                        self.dragged |= self
+                            .clicks
+                            .is_some_and(|(press, _, _)| press.pointer != end);
                         if self.dragged {
                             self.drag_to(end);
                         }
@@ -840,7 +870,7 @@ impl Text {
                         self.note_pending = !self.dragged
                             && self
                                 .clicks
-                                .is_some_and(|(at, _, count)| at.cell == p && count == 1);
+                                .is_some_and(|(at, _, count)| at.pointer.cell == p && count == 1);
                         Some(Action::None)
                     }
                     _ => None,
@@ -927,9 +957,9 @@ impl Text {
         let target = if std::mem::take(&mut self.follow_link) {
             self.cursor_link().cloned()
         } else if self.note_pending {
-            let (p, _, _) = self.clicks?;
-            let v = self.views.iter().find(|v| v.screen.contains(p.cell))?;
-            let (x, y) = v.pointer(p)?;
+            let (point, _, _) = self.clicks?;
+            let v = point.view;
+            let (x, y) = v.pointer(point.pointer)?;
             self.cache
                 .get(&v.page)?
                 .as_ref()
@@ -1646,9 +1676,47 @@ mod tests {
             window: [0., 0., 1., 1.],
             turns: 0,
         });
-        let hit = text.hit(Position::new(45, 8).into(), false).unwrap();
+        let point = text.page_point(Position::new(45, 8).into()).unwrap();
+        let hit = text.hit(point, false).unwrap();
         assert_eq!(hit, WordAt { page: 8, index: 1 });
     }
+    #[test]
+    fn a_drag_across_loading_pages_keeps_the_released_range_through_resize() {
+        use crossterm::event::MouseEvent;
+        let mouse = |kind, column| {
+            Event::Mouse(MouseEvent {
+                kind,
+                column,
+                row: 22,
+                modifiers: KeyModifiers::NONE,
+            })
+        };
+        for reverse in [false, true] {
+            for press_ready in [false, true] {
+                let mut text = Text::new(None);
+                text.page(1, Rect::new(0, 0, 100, 100), [0., 0., 1., 1.], 0);
+                text.page(2, Rect::new(100, 0, 100, 100), [0., 0., 1., 1.], 0);
+                let (first_page, first_word, start_x, end_x) = if reverse {
+                    (2, "B", 115, 15)
+                } else {
+                    (1, "A", 15, 115)
+                };
+                if press_ready {
+                    text.cache.insert(first_page, Ok(page(first_word)));
+                }
+                text.input(&mouse(MouseEventKind::Down(MouseButton::Left), start_x));
+                text.input(&mouse(MouseEventKind::Up(MouseButton::Left), end_x));
+                assert!(text.selection().is_none(), "never offer a truncated copy");
+                text.begin_frame();
+                text.page(2, Rect::new(0, 0, 60, 50), [0., 0., 1., 1.], 0);
+                text.cache.insert(1, Ok(page("A")));
+                text.cache.insert(2, Ok(page("B")));
+                text.poll(Path::new("unused.pdf"));
+                assert_eq!(text.selection().unwrap().1, "A\n\nB");
+            }
+        }
+    }
+
     #[test]
     fn long_pdf_selection_survives_cache_eviction_and_blank_pages_in_both_directions() {
         let mut text = Text::new(None);

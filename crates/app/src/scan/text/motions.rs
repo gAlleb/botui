@@ -383,7 +383,9 @@ mod tests {
         let mut t = fixture();
         t.start = t.cursor;
         t.drag = true;
-        t.clicks = Some((Position::new(6, 1).into(), Instant::now(), 1));
+        t.page(1, Rect::new(0, 0, 100, 10), [0., 0., 1., 1.], 0);
+        let point = t.page_point(Position::new(6, 1).into()).unwrap();
+        t.clicks = Some((point, Instant::now(), 1));
         t.notes.push(
             serde_json::from_value(serde_json::json!({
                 "id":"partial","block":0,"byte":6,"end":[0,11],"body":"note","updated":0,

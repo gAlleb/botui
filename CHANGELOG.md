@@ -14,6 +14,8 @@
 
 - Include the character under the mouse when a text selection ends between terminal motion events in reflowable books and PDFs.
 
+- Preserve both ends of a PDF selection when the mouse crosses onto a page whose text layer is still loading.
+
 - Find Greek words ending in sigma in PDF and DjVu text layers with either uppercase or lowercase queries.
 
 - Typeset display MathML and marked TeX using STIX Two Math on graphical terminals, with source-addressed selection and a text fallback for unsupported expressions and terminals.
