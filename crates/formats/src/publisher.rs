@@ -255,9 +255,7 @@ pub(super) fn chapter(
                 gaps.push((operands, block[expression].to_owned()));
             },
         );
-        let formulas = super::math_text::display_formulas(dom, &sources);
-        super::math_text::prepare(dom, &mut sources, &mut replacements);
-        formulas
+        super::math_text::prepare(dom, &mut sources, &mut replacements)
     } else {
         Default::default()
     };

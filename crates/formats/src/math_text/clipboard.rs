@@ -26,6 +26,14 @@ pub(super) fn record(
     {
         return;
     }
+    record_term(formula, sources, replacements);
+}
+
+pub(super) fn record_term(
+    formula: ElementRef<'_>,
+    sources: &[Vec<SourceText>],
+    replacements: &mut ClipboardReplacements,
+) {
     let mut spans = formula
         .descendants()
         .filter_map(ElementRef::wrap)
@@ -95,14 +103,14 @@ fn linear(node: ElementRef<'_>, depth: usize) -> Option<String> {
                 "mfrac" if node.attr("linethickness") != Some("0") => {
                     format!("{}/{}", grouped(a, base), grouped(b, rhs))
                 }
+                "mfrac" => format!(r"{{{base} \atop {rhs}}}"),
                 "mroot" => format!("root({base}, {rhs})"),
-                "msup" | "msub" => {
+                _ => {
                     let upper = name == "msup";
                     let suffix = script(&rhs, upper)
                         .unwrap_or_else(|| format!("{}({rhs})", if upper { "^" } else { "_" }));
                     format!("{}{suffix}", grouped(a, base))
                 }
-                _ => return None,
             })
         }
         _ => None,

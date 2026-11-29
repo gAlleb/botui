@@ -2828,6 +2828,50 @@ fn linear_math_copies_operators_and_hits_each_raised_digit() {
 }
 
 #[test]
+fn zero_mathml_line_thickness_keeps_stacked_operands_out_of_divisions() {
+    use botui_core::{Anchor, LayoutMode, Pager, TextRange};
+    for thickness in ["0", "0px", "0.0", "0.00em", "0%"] {
+        for display in ["inline", "block"] {
+            let doc = styled_fixture(
+                &format!(
+                    "<p><math display='{display}'><mrow><mo>(</mo><mfrac linethickness='{thickness}'><mn>7</mn><mn>3</mn></mfrac><mo>)</mo></mrow></math></p>"
+                ),
+                "",
+            );
+            let raw = &doc.blocks[0].text;
+            assert_eq!(raw, "(73)");
+            let end = Anchor {
+                block: 0,
+                byte: raw.len(),
+            };
+            assert_eq!(
+                doc.clipboard_text(TextRange::new(Anchor::default(), end)),
+                r"({7 \atop 3})",
+                "{display}, {thickness}"
+            );
+            let at = |byte| Anchor { block: 0, byte };
+            assert_eq!(
+                doc.clipboard_text(TextRange::new(at(1), at(3))),
+                r"{7 \atop 3}"
+            );
+            assert_eq!(doc.clipboard_text(TextRange::new(at(2), at(3))), "3");
+            let pager = Pager::new(&doc, 35, 20, LayoutMode::Single);
+            assert!(
+                pager
+                    .lines(0)
+                    .iter()
+                    .all(|line| !line.text.contains(['─', '/'])),
+                "{display}, {thickness}"
+            );
+            if display == "block" {
+                let formula = doc.styled[&0].formulas.values().next().unwrap();
+                assert!(formula.markup.contains("linethickness=\"0\""));
+            }
+        }
+    }
+}
+
+#[test]
 fn native_math_copies_nested_structure_and_keeps_partial_selections_exact() {
     use botui_core::{Anchor, TextRange};
     for display in ["inline", "block"] {

@@ -696,8 +696,7 @@ fn parse(raw: String, fallback: &str) -> Document {
                 formula_operands.insert(span.start.byte, operands);
             },
         );
-        formulas = super::math_text::display_formulas(&dom, &sources);
-        super::math_text::prepare(&mut dom, &mut sources, &mut replacements);
+        formulas = super::math_text::prepare(&mut dom, &mut sources, &mut replacements);
         html = format!("<!doctype html>\n{}", dom.root_element().html());
     }
     let mut rendered = Chapter::new(1, html, "markdown", sheets.clone(), sources);

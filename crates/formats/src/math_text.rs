@@ -1,8 +1,11 @@
 //! Adapt mathematical typography to a fixed terminal cell. Keep token owners
 //! in the layout DOM so transformed digits still refer to their EPUB source.
-pub(super) use crate::display_math::display_formulas;
-use botui_core::publisher::SourceText;
+use botui_core::{
+    Anchor,
+    publisher::{DisplayFormula, SourceText},
+};
 use scraper::{ElementRef, Html, Node, node::Text};
+use std::{collections::BTreeMap, sync::Arc};
 
 use crate::publisher::set_attr;
 
@@ -134,7 +137,20 @@ pub(super) fn prepare(
     dom: &mut Html,
     sources: &mut [Vec<SourceText>],
     replacements: &mut botui_core::publisher::ClipboardReplacements,
-) {
+) -> BTreeMap<Anchor, Arc<DisplayFormula>> {
+    // All representations must agree whether a stack has a fraction bar.
+    // The private MathML DOM uses one spelling for zero-length rules.
+    for node in dom.tree.values_mut() {
+        if let Node::Element(el) = node
+            && el.name() == "mfrac"
+            && let Some(value) = el.attr("linethickness")
+            && value != "0"
+            && zero_length(value)
+        {
+            set_attr(el, "linethickness", "0");
+        }
+    }
+    let formulas = crate::display_math::display_formulas(dom, sources);
     let roots: Vec<_> = dom
         .tree
         .nodes()
@@ -198,7 +214,17 @@ pub(super) fn prepare(
                     decorate(dom, *first, "√(", "");
                     decorate(dom, *args.last().unwrap(), "", ")");
                 }
-                ("mfrac", [a, b]) if !display && e.attr("linethickness") != Some("0") => {
+                ("mfrac", [_, _]) if e.attr("linethickness") == Some("0") => {
+                    // The surrounding parentheses or the rest of an equation may
+                    // be outside the selection when the entire stack is copied.
+                    // Bound work for deeply nested stacks. The complete formula
+                    // already has its own clipboard mapping.
+                    if e.descendants().nth(512).is_none() {
+                        clipboard::record_term(e, sources, replacements);
+                    }
+                    continue;
+                }
+                ("mfrac", [a, b]) if !display => {
                     let denominator = dom.tree.get(*b).unwrap();
                     if let Some(at) = denominator
                         .descendants()
@@ -262,4 +288,14 @@ pub(super) fn prepare(
             }
         }
     }
+    formulas
+}
+
+fn zero_length(value: &str) -> bool {
+    let value = value.trim();
+    let number = value.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%');
+    matches!(
+        &value[number.len()..],
+        "" | "px" | "em" | "rem" | "ex" | "ch" | "cm" | "mm" | "in" | "pc" | "pt" | "%"
+    ) && number.parse::<f64>() == Ok(0.0)
 }

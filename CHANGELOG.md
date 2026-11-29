@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve stacked MathML operands with a zero-width fraction bar in both text and graphical views. Copying a whole stack retains its vertical arrangement in TeX.
+
 - Apply the display-formula setting as soon as Reader settings close, including when switching back to text in the same book.
 
 - Select and copy individual operands in EPUB formulas written in TeX, including partial numbers in a fraction. Copying the whole formula preserves its TeX.
