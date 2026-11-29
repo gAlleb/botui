@@ -693,7 +693,7 @@ impl Picker {
             }
             if let Some(open) = self.prefs_buttons.event(&e) {
                 let old = crate::settings::Settings::load()?.library_root;
-                crate::preferences::show(term, open, crate::preferences::Context::Local)?;
+                crate::preferences::show(term, open, crate::preferences::Context::Library)?;
                 let cfg = crate::settings::Settings::load()?;
                 self.grid_view = cfg.local_grid;
                 self.navigation.splitter.preferred = cfg.sidebar_width;

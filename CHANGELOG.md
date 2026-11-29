@@ -4,7 +4,7 @@
 
 - Keep BookOrbit card buttons in place when book details arrive, including the Reading log and Collections buttons.
 
-- Show keyboard help for the current document format and distinguish catalog, local-library and book-card shortcuts in F1.
+- Show the full shortcut reference in F1 from every library and reader. Search across formats, shelf and book-card commands, and configured key bindings.
 
 - Accept the displayed R shortcut to retry loading the next page of a catalog.
 

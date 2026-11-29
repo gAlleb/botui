@@ -14,11 +14,9 @@ use ratatui::{
     widgets::{List, ListState, Paragraph},
 };
 use std::io;
-#[derive(Clone, Copy, PartialEq)]
-pub enum Context {
-    Shelf,
-    Local,
-    Reader(crate::leader::Context),
+pub enum Context<'a> {
+    Library,
+    Book(Option<&'a botui_store::LocalState>, BookKind),
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Open {
@@ -412,16 +410,7 @@ fn rows(tab: usize, s: &Settings) -> Vec<SettingRow> {
         _ => Vec::new(),
     }
 }
-pub fn show(term: &mut AppTerminal, start: Open, ctx: Context) -> io::Result<()> {
-    show_book(term, start, ctx, None)
-}
-
-pub fn show_book(
-    term: &mut AppTerminal,
-    start: Open,
-    ctx: Context,
-    edition: Option<(&botui_store::LocalState, BookKind)>,
-) -> io::Result<()> {
+pub fn show(term: &mut AppTerminal, start: Open, ctx: Context<'_>) -> io::Result<()> {
     let _palette = crate::settings::interface_dialogs();
     let mut tab = if start == Open::Help { 4 } else { 0 };
     let mut state = ListState::default().with_selected(Some(0));
@@ -429,7 +418,12 @@ pub fn show_book(
     let mut guide_view = help::Guide::default();
     let mut about_offset = 0usize;
     let mut prefs = Settings::load()?;
-    let book_open = matches!(ctx, Context::Reader(_));
+    let book_open = matches!(ctx, Context::Book(..));
+    let edition = match ctx {
+        Context::Book(store, kind) => store.map(|s| (s, kind)),
+        Context::Library => None,
+    };
+    let mut guide = None;
     let mut local = crate::settings::book::BookSettings::load(edition.map(|(store, _)| store))?;
     loop {
         let global = rows(tab, &prefs);
@@ -445,11 +439,6 @@ pub fn show_book(
                 .enumerate()
                 .map(|(i, row)| (Item::Global(i), row))
                 .unzip()
-        };
-        let guide = if tab == 4 {
-            help::entries(ctx, &prefs)
-        } else {
-            vec![]
         };
         let mut tabs = [Rect::default(); TABS.len()];
         let mut about_max = 0;
@@ -518,7 +507,7 @@ pub fn show_book(
             match tab {
                 6 => about_max = about::legal(f, body, &mut about_offset),
                 5 => about_max = about::draw(f, body, &mut about_offset),
-                4 => guide_view.draw(f, body, &guide),
+                4 => guide_view.draw(f, body, guide.get_or_insert_with(|| help::entries(&prefs))),
                 _ => {
                     let columns = crate::prompt::columns(
                         &labels
@@ -718,6 +707,7 @@ pub fn show_book(
             };
             status = result.err().map(|err| err.to_string()).unwrap_or_default();
             prefs = Settings::load()?;
+            guide = None;
             local = crate::settings::book::BookSettings::load(edition.map(|(store, _)| store))?;
         } else {
             state.select(Some(

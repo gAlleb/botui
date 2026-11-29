@@ -38,6 +38,13 @@ def exercise(tmp, f):
         t.click("[A Collections]", before)
         t.see("No personal collections yet")
         t.keys("Escape");t.see("[C View cover]")
+        t.keys("F1")
+        t.see("Keyboard shortcuts")
+        t.keys("/")
+        t.type("Space r v")
+        t.see("Formatted / source")
+        t.keys("Escape", "Escape")
+        t.see("[C View cover]")
         assert not (tmp/"opened-covers").exists()
         # The halfblock thumbnail is rendered only in the card's cover column.
         t.click("▀",t.see("▀"))

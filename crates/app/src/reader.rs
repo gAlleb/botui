@@ -2158,15 +2158,14 @@ pub fn read_server(
                     layout::choose_alignment(term, &mut reader, state.as_ref())?;
                     continue;
                 } else {
-                    crate::preferences::show_book(
+                    crate::preferences::show(
                         term,
                         if action == Action::Help {
                             crate::preferences::Open::Help
                         } else {
                             crate::preferences::Open::Settings
                         },
-                        crate::preferences::Context::Reader(reader.leader_context()),
-                        state.as_ref().map(|s| (s, kind)),
+                        crate::preferences::Context::Book(state.as_ref(), kind),
                     )?;
                 }
                 let new = crate::settings::book::BookSettings::effective(state.as_ref())?;

@@ -25,7 +25,7 @@ Click the cover inside a book card, or press **C**, to open it with your system 
 
 If a book or catalog has no cover image, BOTUI makes a [cloth jacket](images/generated-jacket.png) from the title and author. For PDF and DjVu, **Space r c** shows the first page. BOTUI uses the desktop’s image association via `xdg-open`.
 
-**F2** opens Settings: Appearance, Reader, Library, BookOrbit, Dictionaries, Keys, About and Legal. **F1** (or **?** on a shelf) opens the shortcut guide for the current screen. Use **[ / ]** to switch groups or type **/** to find a key or command. The footer shortcuts are clickable.
+**F2** opens Settings: Appearance, Reader, Library, BookOrbit, Dictionaries, Keys, About and Legal. **F1** (or **?** on a shelf) opens the full BOTUI shortcut guide. For example, you can look up a PDF shortcut while browsing the library. Press `[` or `]` to move between sections, or **/** to search all sections by key or action. The footer shortcuts are clickable.
 
 **Q** on shelves and during ordinary reading go back one step. In BookOrbit: reader → book card → the shelf, dashboard or search you opened it from. In the local library: reader → folder → parent folders → library root → source chooser. Selection and scroll position are kept when you return. On the source chooser, **Q** exits BOTUI. When opening a file directly, **q** first returns to its folder with the book selected. Further presses go up to `/` and then to the source chooser. From a local folder, downloads or a catalog shelf, use **Ctrl+Q** to quit or **M** to open the main menu.
 

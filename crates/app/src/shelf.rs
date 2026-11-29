@@ -2052,7 +2052,7 @@ impl Shelf {
                 && let Some(open) = self.prefs_buttons.event(&e)
             {
                 let old = crate::settings::Settings::load()?.bookorbit;
-                crate::preferences::show(term, open, crate::preferences::Context::Shelf)?;
+                crate::preferences::show(term, open, crate::preferences::Context::Library)?;
                 let settings = crate::settings::Settings::load()?;
                 self.rail.splitter.preferred = settings.sidebar_width;
                 let new = settings.bookorbit;

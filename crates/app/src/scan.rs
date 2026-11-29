@@ -1613,24 +1613,21 @@ pub(super) fn read_pages(
             26 | 27 => {
                 let before =
                     crate::settings::book::BookSettings::effective(store.as_ref())?.reading_layout;
-                crate::preferences::show_book(
+                crate::preferences::show(
                     term,
                     if action == 26 {
                         crate::preferences::Open::Settings
                     } else {
                         crate::preferences::Open::Help
                     },
-                    crate::preferences::Context::Reader(leader_context),
-                    store.as_ref().map(|s| {
-                        (
-                            s,
-                            if comic {
-                                crate::preferences::BookKind::Comic
-                            } else {
-                                crate::preferences::BookKind::Pdf
-                            },
-                        )
-                    }),
+                    crate::preferences::Context::Book(
+                        store.as_ref(),
+                        if comic {
+                            crate::preferences::BookKind::Comic
+                        } else {
+                            crate::preferences::BookKind::Pdf
+                        },
+                    ),
                 )?;
                 let updated = crate::settings::book::BookSettings::effective(store.as_ref())?;
                 reading_theme = updated.fixed_theme(comic);

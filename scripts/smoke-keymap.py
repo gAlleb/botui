@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import zipfile
 
@@ -17,11 +18,31 @@ def start(home, *args):
     return shelf.Terminal(home, binary, args=[str(arg) for arg in args])
 
 
+def check_global_help(t):
+    t.keys("F1")
+    t.see("Keyboard shortcuts")
+    t.keys("/")
+    # Search the same guide from each screen, including commands that can
+    # only be executed in another format and a user-defined library binding.
+    for query, binding, action in [
+        ("Space r v", "Space r v", "Formatted / source"),
+        ("Ctrl+P", "Ctrl+P", "Print the whole PDF"),
+        ("local library from a catalog", "O", "Open the local library"),
+        ("Library · Enter", "x", "Library · Enter"),
+    ]:
+        t.keys("C-u")
+        t.type(query)
+        result = re.compile(re.escape(binding) + r"[ ]+" + re.escape(action))
+        t.wait(f"F1 result for {query}", lambda f: result.search(f))
+    t.keys("Escape", "Escape")
+
+
 def check_text(home, book, configured):
     t = start(home, book)
     try:
         first = t.see("Passage 001")
         if configured:
+            check_global_help(t)
             t.keys("x")
             t.wait("reading alias turns the page", lambda f: "Passage 001" not in f and "Passage " in f)
             t.keys("z")
@@ -92,6 +113,7 @@ x = "Right"
     t = start(home, "--local", library)
     try:
         t.see("Study")
+        check_global_help(t)
         t.keys("x")
         t.see("Passage 001")
     finally:
@@ -100,6 +122,7 @@ x = "Right"
     t = start(home)
     try:
         t.see("Connect to BookOrbit")
+        check_global_help(t)
         t.keys("Home", "Down")
         t.see("Sign in to a BookOrbit server")
         t.keys("Enter")
@@ -118,6 +141,7 @@ x = "Right"
     t = start(home, pdf)
     try:
         t.see("1 / 3")
+        check_global_help(t)
         t.keys("x")
         t.see("110%")
     finally:
@@ -129,8 +153,19 @@ x = "Right"
     t = start(home, cbz)
     try:
         t.see("1 / 3")
+        check_global_help(t)
         t.keys("x")
         t.see("2 / 3")
     finally:
         t.run("kill-server", required=False)
-print("Navigation keys checked in text, Vim, library, dialogs, PDF and comics.")
+    md = root / "study.md"
+    md.write_text("# Markdown shortcut check\n\nA test passage.\n")
+    t = start(home, md)
+    try:
+        t.see("A test passage.")
+        check_global_help(t)
+        t.keys("F9")
+        t.see("# Markdown shortcut check")
+    finally:
+        t.run("kill-server", required=False)
+print("Navigation aliases work in text, Vim, library, dialogs, PDF and comics. F1 lists cross-format shortcuts and aliases from every tested screen.")

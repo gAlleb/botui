@@ -55,9 +55,9 @@ def check(tmp):
         t.type('nonexistent-command')
         t.see('No matching shortcuts.')
         t.keys('C-u')
-        t.type('Space r p')
+        t.type('Ctrl+P')
         compact = t.see('1 match')
-        assert 'Go to page' in compact
+        assert 'Print the whole' in compact
         t.keys('Enter')
         t.see('[Esc Clear]')
         t.keys('Escape')
