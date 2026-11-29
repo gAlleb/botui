@@ -59,7 +59,7 @@ def pdf(tones=False, width=300, height=440, shades=(0.3, 0.8, 0.5)):
     data.extend(f'trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n'.encode());return data
 
 
-def epub():
+def epub(extra_content=""):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as archive:
         archive.writestr("mimetype", "application/epub+zip")
@@ -69,7 +69,7 @@ def epub():
           <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Атлас пролива</dc:title><dc:identifier id="id">test-atlas</dc:identifier><dc:language>ru</dc:language></metadata>
           <manifest><item id="chapter" href="c.xhtml" media-type="application/xhtml+xml"/></manifest>
           <spine><itemref idref="chapter"/></spine></package>""")
-        archive.writestr("c.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Атлас</title></head><body><h1>{EPUB_MARK}</h1><p>На карте показаны два маяка.</p></body></html>')
+        archive.writestr("c.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Атлас</title></head><body><h1>{EPUB_MARK}</h1><p>На карте показаны два маяка.</p>{extra_content}</body></html>')
     return buf.getvalue()
 
 

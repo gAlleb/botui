@@ -54,6 +54,8 @@ def sync_now(t):
     t.keys('End','Up','Enter')
 with tempfile.TemporaryDirectory(prefix='botui-annotation-sync-') as temp,s.Fixture(False) as server:
     tmp=Path(temp);server.RequestHandlerClass=Handler;server.annotations=[];server.next_id=0;server.offline=False;server.annotation_reads=0
+    formula = '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mfrac><mn>123</mn><mi>𝛼QWERZ</mi></mfrac></math>'
+    server.files[301] = ("epub", "application/epub+zip", s.epub(formula))
     threading.Thread(target=server.serve_forever,daemon=True).start()
     url=f'http://127.0.0.1:{server.server_port}/reader';t=s.Terminal(tmp,BINARY,url)
     try:
@@ -95,6 +97,23 @@ with tempfile.TemporaryDirectory(prefix='botui-annotation-sync-') as temp,s.Fixt
         assert notes(tmp)[0]['body']=='Offline edit'
         server.offline=False;sync_now(t);wait('offline edit uploaded',lambda:server.annotations[0]['note']=='Offline edit')
         server.annotations.clear();sync_now(t);wait('remote removal imported',lambda:not notes(tmp))
+        # Select three letters inside a denominator whose first codepoint uses two UTF-16 units.
+        frame = t.see('QWERZ')
+        y, line = next((y, row) for y, row in enumerate(frame.splitlines(), 1) if 'QWERZ' in row)
+        x = line.index('WERZ') + 1
+        t.type(f'\x1b[<0;{x};{y}M\x1b[<32;{x+2};{y}M\x1b[<0;{x+2};{y}m')
+        t.see('SELECT')
+        t.keys('Space','a','h'); t.see('Highlight'); t.keys('Enter')
+        wait('partial MathML operand uploaded',lambda:len(server.annotations)==1)
+        annotation = server.annotations[0]
+        assert annotation['text']=='WER' and annotation['jumpFileId']==301,annotation
+        assert annotation['cfi'].endswith('!/4/6/2/4,/1:3,/1:6)'),annotation
+        annotation.update(note='Denominator comment')
+        sync_now(t);wait('MathML comment applied',lambda:notes(tmp)[0]['body']=='Denominator comment')
+        t.keys('Space','q')
+        t.click('EPUB',s.formats(t)); t.see('QWERZ')
+        t.keys('Space','a','a'); t.see('Denominator comment'); t.keys('Escape')
+        server.annotations.clear();sync_now(t);wait('formula note removal imported',lambda:not notes(tmp))
         t.keys('Space','q');s.formats(t)
         assert any(r[0]=='PATCH' and r[1].startswith(BASE) for r in server.requests)
         server.progress[303]=dict(fileId=303,updatedAt=None,percentage=33,text={"cfi":None,"page":2})
@@ -126,5 +145,5 @@ with tempfile.TemporaryDirectory(prefix='botui-annotation-sync-') as temp,s.Fixt
         assert 'BookOrbit annotations synchronized' in frame and len(server.annotations)==1,frame
         t.keys('Escape')
         t.keys('Space','q');s.formats(t)
-        print('PASS reader selection → BookOrbit, browser comment/color → reader, offline retry, remote delete and PDF geometry/comment round trip')
+        print('PASS reader selection → BookOrbit, browser comment/color → reader, offline retry, partial MathML range/reopen, remote delete and PDF geometry/comment round trip')
     finally:t.run('kill-server',required=False)
