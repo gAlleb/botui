@@ -122,6 +122,10 @@ Whole-page notes and ranges across PDF pages / EPUB spine documents remain local
 
 - `scripts/smoke-native-scroll.py`: wide Kitty viewport above the old four-megapixel cutoff; scroll across page boundaries and back without repeated uploads. A private PTY captures completed synchronized frames, without opening a desktop terminal. Optional binary arguments allow sequential before/after comparisons.
 
+### EPUB and Markdown formulas
+
+Read the MathML and TeX samples in Single, Spread and Scroll. Check that an operand picked on the drawn formula copies the same digits before and after resizing. The native terminal comparison records the cases, timings, memory and cache checks. [Technical reading on 29 November 2026](benchmarks/2026-11-29-technical-reading.md)
+
 ### EPUB SVG
 
 - `scripts/smoke-svg.py`: SVG in prose and image-only albums, actual label/path pixels sent to the terminal, scrolling without duplicate image uploads.
