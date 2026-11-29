@@ -12,7 +12,7 @@
 
 - Ignore interrupted history writes when listing recent books or reopening the last unfinished book.
 
-- Keep long PDF text selections available for copying and Vim reselect, including passages that span a blank sheet.
+- Keep long PDF text selections available for copying and Vim reselect, including passages that cross blank sheets after their page data leaves the cache.
 
 - Copy complete native MathML radicals and nested fractions with their operators and grouping, including operands nested in publisher styling rows.
 

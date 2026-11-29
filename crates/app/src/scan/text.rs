@@ -20,7 +20,7 @@ use ratatui::{
 #[cfg(test)]
 use ratatui_image::picker::Picker;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io,
     path::Path,
     time::{Duration, Instant},
@@ -110,6 +110,9 @@ pub(super) struct Text {
     worker: Worker,
     job: Option<(u32, Ticket<io::Result<PageText>>)>,
     cache: BTreeMap<u32, Result<PageText, String>>,
+    // A drag crosses a blank sheet before it can acquire a new text endpoint.
+    // Its geometry can be evicted in that interval. Keep only the page number.
+    empty_pages: BTreeSet<u32>,
     views: Vec<View>,
     marked_pages: Vec<MarkedPage>,
     pub notes: Vec<Note>,
@@ -145,6 +148,7 @@ impl Text {
             worker: Worker::new(),
             job: None,
             cache: BTreeMap::new(),
+            empty_pages: BTreeSet::new(),
             views: vec![],
             marked_pages: vec![],
             notes: store.and_then(|s| s.notes().ok()).unwrap_or_default(),
@@ -460,10 +464,21 @@ impl Text {
             let active = self.ends();
             let selected = [active, self.previous]
                 .map(|ends| ends.map(|(a, b)| a.page.min(b.page)..=a.page.max(b.page)));
-            self.cache.retain(|p, _| {
-                self.views.iter().any(|v| v.page == *p)
+            self.cache.retain(|p, layer| {
+                let keep = self.views.iter().any(|v| v.page == *p)
                     || selected.iter().flatten().any(|range| range.contains(p))
-                    || self.search_at.is_some_and(|(a, _)| a.page == *p)
+                    || self.search_at.is_some_and(|(a, _)| a.page == *p);
+                if !keep {
+                    if layer
+                        .as_ref()
+                        .is_ok_and(|t| t.interactive && t.text.is_empty() && t.units().is_empty())
+                    {
+                        self.empty_pages.insert(*p);
+                    } else {
+                        self.empty_pages.remove(p);
+                    }
+                }
+                keep
             });
         }
     }
@@ -576,8 +591,13 @@ impl Text {
         let mut quote = String::new();
         let mut regions = Vec::new();
         for page in a.page..=b.page {
-            let text = self.cache.get(&page)?.as_ref().ok()?;
-            if page != a.page && page != b.page && text.units().is_empty() {
+            let interior = page != a.page && page != b.page;
+            let text = match self.cache.get(&page) {
+                Some(Ok(text)) => text,
+                None if interior && self.empty_pages.contains(&page) => continue,
+                _ => return None,
+            };
+            if interior && text.units().is_empty() && text.text.is_empty() {
                 continue;
             }
             let first = if page == a.page { a.index } else { 0 };
@@ -1643,6 +1663,36 @@ mod tests {
         text.trim_cache();
         text.vim(crate::vim::Edit::Reselect);
         assert_eq!(text.selection().unwrap().1, expected);
+    }
+
+    #[test]
+    fn crossing_an_evicted_blank_sheet_keeps_the_range_but_a_failed_or_unread_page_does_not() {
+        let mut text = Text::new(None);
+        for n in 1..=10 {
+            text.cache.insert(
+                n,
+                Ok(if n == 9 {
+                    PageText {
+                        interactive: true,
+                        ..Default::default()
+                    }
+                } else {
+                    page(&n.to_string())
+                }),
+            );
+        }
+        text.start = Some(WordAt { page: 1, index: 0 });
+        text.cursor = Some(WordAt { page: 8, index: 0 });
+        text.page(10, Rect::new(0, 0, 1, 1), [0., 0., 1., 1.], 0);
+        text.trim_cache();
+        assert!(!text.cache.contains_key(&9));
+        text.cursor = Some(WordAt { page: 10, index: 0 });
+        assert!(text.selection().unwrap().1.ends_with("8\n\n10"));
+        text.cache.insert(9, Err("failed to read".into()));
+        assert!(text.selection().is_none());
+        text.cache.remove(&3);
+        text.cache.remove(&9);
+        assert!(text.selection().is_none());
     }
 
     #[test]
