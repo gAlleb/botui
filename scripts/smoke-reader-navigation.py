@@ -127,6 +127,21 @@ def direct_file(home, extension):
     config = home / "config/botui/config.toml"
     config.parent.mkdir(parents=True)
     config.write_text(f'library_root = "{library}"\nlocal_grid = false\n')
+
+    def see_directory(term, directory):
+        expected = str(directory)
+        def shown(frame):
+            for row in frame.splitlines():
+                path, button, _ = row.partition(" [V Grid]")
+                if button:
+                    # The library shortens the beginning of long paths to fit the pane.
+                    visible = path.rsplit("│", 1)[-1].strip()
+                    return visible == expected or (
+                        visible.startswith("…") and len(visible) > 1 and expected.endswith(visible[1:])
+                    )
+            return False
+        term.wait(f"Directory {directory}", shown)
+
     term = s.Terminal(home, BINARY, args=[argument])
     try:
         term.see(marker)
@@ -135,15 +150,12 @@ def direct_file(home, extension):
         term.keys("Escape")
         term.wait("Esc returns to the same reader", lambda f: marker in f and "Resume" not in f)
         term.keys("q")
-        term.see(str(folder))
+        see_directory(term, folder)
         term.keys("Enter")
         term.see(marker)  # The book, rather than aaa.md, was selected.
         term.keys("q")
         for directory in book.parents:
-            term.wait(f"Directory {directory}", lambda f: any(
-                str(directory) in line and "[V Grid]" in line and
-                line.split("[V Grid]")[0].rstrip().endswith(str(directory))
-                for line in f.splitlines()))
+            see_directory(term, directory)
             term.keys("q")
         term.see("Choose a library")
         term.keys("l")
@@ -163,7 +175,7 @@ def direct_file(home, extension):
         try:
             term.see(marker)
             term.keys("q")
-            term.see(str(folder))
+            see_directory(term, folder)
             frame = term.see(button)
             if extension == "pdf":
                 term.click(button, frame)
