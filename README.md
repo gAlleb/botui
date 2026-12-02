@@ -468,6 +468,7 @@ botui --opds URL
 botui --config-path
 botui --check-bookmarks TITLE
 botui --help
+botui --version
 botui --license
 ```
 

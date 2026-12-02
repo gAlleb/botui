@@ -4,6 +4,7 @@
 
 - Search PDFs with large text layers, such as illustrated dictionaries of over a thousand pages. Results appear from the plain text of each page; a match's exact position is read when its page is shown, so the match count can drop slightly at that moment.
 - Report a slow or oversized external command as such instead of "Page rendering interrupted".
+- Print the version with `botui --version`. `botui --help` lists the command-line options; F1 remains the keyboard reference.
 
 ## 0.1.34 — 2026-11-29
 
