@@ -33,18 +33,26 @@ fn output(mut cmd: Command, cancel: &AtomicBool, limit: u64) -> io::Result<Vec<u
             }
             break;
         }
-        if cancel.load(Ordering::Acquire)
-            || started.elapsed() > Duration::from_secs(25)
-            || file.metadata()?.len() > limit
-        {
+        let stop = if cancel.load(Ordering::Acquire) {
+            Some("was interrupted")
+        } else if started.elapsed() > Duration::from_secs(25) {
+            Some("took too long")
+        } else if file.metadata()?.len() > limit {
+            Some("produced too much output")
+        } else {
+            None
+        };
+        if let Some(reason) = stop {
             let _ = proc.kill();
             let _ = proc.wait();
-            return Err(io::Error::other("Page rendering interrupted"));
+            return Err(io::Error::other(format!("{program} {reason}")));
         }
         thread::sleep(Duration::from_millis(15));
     }
     if file.metadata()?.len() > limit {
-        return Err(io::Error::other("Page too large"));
+        return Err(io::Error::other(format!(
+            "{program} produced too much output"
+        )));
     }
     file.rewind()?;
     let mut bytes = Vec::new();

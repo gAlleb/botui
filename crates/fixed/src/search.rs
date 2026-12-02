@@ -1,15 +1,47 @@
 use super::{output, text::PageText};
 use botui_formats::FileKind;
 use std::{
+    collections::BTreeMap,
     io,
     ops::Range,
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
+/// Pages whose word geometry stays loaded between searches. Larger books keep
+/// only their per-page plain text and reload the rest of the geometry on demand.
+const GEOMETRY_BUDGET: usize = 64 << 20;
+/// Pages per plain-text command; one command must finish within its time limit.
+const PLAIN_CHUNK: u32 = 128;
+
 pub struct TextLayer {
-    pages: Vec<PageText>,
+    /// A PDF read through pdftotext. Its whole-book XML with word boxes can be
+    /// hundreds of MiB, so pages without loaded geometry are searched in plain
+    /// text and refined from the page text that selection uses when visited.
+    source: Option<PathBuf>,
+    plain: Vec<String>,
+    pages: Mutex<Cached>,
+}
+
+#[derive(Default)]
+struct Cached {
+    pages: BTreeMap<u32, Arc<PageText>>,
+    bytes: usize,
+}
+
+impl Cached {
+    fn insert(&mut self, number: u32, page: Arc<PageText>, budget: usize) {
+        let size = page.text.len()
+            + (page.words.len() + page.characters.len()) * std::mem::size_of::<super::text::Word>();
+        if self.bytes + size <= budget && !self.pages.contains_key(&number) {
+            self.bytes += size;
+            self.pages.insert(number, page);
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -17,6 +49,8 @@ pub struct PageMatch {
     pub page: u32,
     pub excerpt: String,
     pub bytes: Range<usize>,
+    /// False when `bytes` refer to plain text; see [`TextLayer::refine`].
+    pub exact: bool,
 }
 
 fn normalize(text: &str) -> String {
@@ -60,59 +94,161 @@ fn folded(text: &str) -> (String, ByteMap) {
     (value, mapping)
 }
 
+fn find_on_page(number: u32, text: &str, query: &str, exact: bool, hits: &mut Vec<PageMatch>) {
+    let (value, mapping) = folded(text);
+    for (byte, matched) in value.match_indices(query) {
+        let first = mapping.partition_point(|(r, _)| r.end <= byte);
+        let last = mapping.partition_point(|(r, _)| r.start < byte + matched.len()) - 1;
+        let bytes = mapping[first].1.start..mapping[last].1.end;
+        let start = text[..bytes.start]
+            .char_indices()
+            .rev()
+            .nth(17)
+            .map_or(0, |(i, _)| i);
+        let end = text[bytes.end..]
+            .char_indices()
+            .nth(42)
+            .map_or(text.len(), |(i, _)| bytes.end + i);
+        hits.push(PageMatch {
+            page: number,
+            excerpt: format!(
+                "{}{}{}",
+                if start > 0 { "…" } else { "" },
+                normalize(&text[start..end]),
+                if end < text.len() { "…" } else { "" }
+            ),
+            bytes,
+            exact,
+        });
+    }
+}
+
+fn search_query(query: &str) -> String {
+    normalize(query).chars().flat_map(search_letter).collect()
+}
+
 impl TextLayer {
-    pub fn page(&self, page: u32) -> Option<&PageText> {
-        self.pages.get(page.checked_sub(1)? as usize)
+    fn exact(pages: Vec<PageText>) -> Self {
+        Self::from_pages(Vec::new(), (1..).zip(pages))
+    }
+    /// A layer over known text: `exact` pages with their geometry, and the
+    /// plain text of the others, numbered from 1.
+    pub fn from_pages(
+        plain: Vec<String>,
+        exact: impl IntoIterator<Item = (u32, PageText)>,
+    ) -> Self {
+        let mut cached = Cached::default();
+        for (number, page) in exact {
+            cached.insert(number, Arc::new(page), usize::MAX);
+        }
+        Self {
+            source: None,
+            plain,
+            pages: Mutex::new(cached),
+        }
+    }
+    fn cached(&self) -> std::sync::MutexGuard<'_, Cached> {
+        self.pages.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    pub fn page(&self, page: u32) -> Option<Arc<PageText>> {
+        if let Some(found) = self.cached().pages.get(&page) {
+            return Some(found.clone());
+        }
+        let path = self.source.as_ref()?;
+        let loaded = Arc::new(super::text::page_text(path, page, &AtomicBool::new(false)).ok()?);
+        self.cached().insert(page, loaded.clone(), GEOMETRY_BUDGET);
+        Some(loaded)
     }
     pub fn find(&self, query: &str, cancel: &AtomicBool) -> Vec<PageMatch> {
-        let query: String = normalize(query).chars().flat_map(search_letter).collect();
+        let query = search_query(query);
         if query.is_empty() {
             return vec![];
         }
+        let pages = self.cached().pages.clone();
+        let count = pages
+            .last_key_value()
+            .map_or(0, |(n, _)| *n as usize)
+            .max(self.plain.len());
         let mut hits = Vec::new();
-        for (i, page) in self.pages.iter().enumerate() {
+        for number in 1..=count as u32 {
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            let (value, mapping) = folded(&page.text);
-            for (byte, matched) in value.match_indices(&query) {
-                let first = mapping.partition_point(|(r, _)| r.end <= byte);
-                let last = mapping.partition_point(|(r, _)| r.start < byte + matched.len()) - 1;
-                let bytes = mapping[first].1.start..mapping[last].1.end;
-                let start = page.text[..bytes.start]
-                    .char_indices()
-                    .rev()
-                    .nth(17)
-                    .map_or(0, |(i, _)| i);
-                let end = page.text[bytes.end..]
-                    .char_indices()
-                    .nth(42)
-                    .map_or(page.text.len(), |(i, _)| bytes.end + i);
-                hits.push(PageMatch {
-                    page: i as u32 + 1,
-                    excerpt: format!(
-                        "{}{}{}",
-                        if start > 0 { "…" } else { "" },
-                        normalize(&page.text[start..end]),
-                        if end < page.text.len() { "…" } else { "" }
-                    ),
-                    bytes,
-                });
+            if let Some(page) = pages.get(&number) {
+                find_on_page(number, &page.text, &query, true, &mut hits);
+            } else if let Some(plain) = self.plain.get(number as usize - 1) {
+                find_on_page(number, plain, &query, false, &mut hits);
             }
+        }
+        hits
+    }
+    /// Exact matches on one page, from the text and word boxes it is shown with.
+    /// Plain text stands in only if that page's geometry cannot be read.
+    pub fn refine(&self, page: u32, query: &str) -> Vec<PageMatch> {
+        let query = search_query(query);
+        let mut hits = Vec::new();
+        if query.is_empty() {
+            return hits;
+        }
+        let text = self.page(page).map(|p| p.text.clone());
+        let text = text.as_deref().or_else(|| {
+            self.plain
+                .get(page.checked_sub(1)? as usize)
+                .map(|s| s.as_str())
+        });
+        if let Some(text) = text {
+            find_on_page(page, text, &query, true, &mut hits);
         }
         hits
     }
 }
 
+/// The plain text of every page, one command per range of pages.
+fn plain_pages(path: &Path, cancel: &AtomicBool) -> io::Result<Vec<String>> {
+    let count = super::page_count(path, FileKind::Pdf, cancel)?;
+    let mut pages = Vec::with_capacity(count as usize);
+    for first in (1..=count).step_by(PLAIN_CHUNK as usize) {
+        let last = (first + PLAIN_CHUNK - 1).min(count);
+        let mut cmd = Command::new("pdftotext");
+        cmd.args(["-f", &first.to_string(), "-l", &last.to_string()])
+            .args(["-enc", "UTF-8"])
+            .arg(path)
+            .arg("-");
+        let text = String::from_utf8_lossy(&output(cmd, cancel, 32 << 20)?).into_owned();
+        // pdftotext ends every page, including an empty one, with a form feed.
+        let mut split = text.split('\x0c');
+        for _ in first..=last {
+            pages.push(split.next().unwrap_or("").to_owned());
+        }
+    }
+    Ok(pages)
+}
+
 /// Search the embedded text layer. Keep a physical page for empty scans as well.
 pub fn text_layer(path: &Path, kind: FileKind, cancel: &AtomicBool) -> io::Result<TextLayer> {
     let path = path.canonicalize()?;
-    let mut cmd = match kind {
+    if kind == FileKind::Pdf {
+        match plain_pages(&path, cancel) {
+            Ok(plain) => {
+                if plain.iter().all(|p| p.trim().is_empty()) {
+                    return Err(io::Error::other("This scan has no searchable text layer."));
+                }
+                return Ok(TextLayer {
+                    source: Some(path),
+                    plain,
+                    pages: Mutex::default(),
+                });
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e),
+        }
+    }
+    let cmd = match kind {
         FileKind::Pdf => {
-            let mut c = Command::new("pdftotext");
-            c.args(["-bbox-layout", "-enc", "UTF-8"])
+            let mut c = Command::new("python3");
+            c.args(["-I", "-c", include_str!("poppler.py")])
                 .arg(&path)
-                .arg("-");
+                .arg("text-boxes");
             c
         }
         FileKind::Djvu => {
@@ -122,27 +258,11 @@ pub fn text_layer(path: &Path, kind: FileKind, cancel: &AtomicBool) -> io::Resul
         }
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
-    let limit = 32 << 20;
-    let mut glib = false;
-    let bytes = match output(cmd, cancel, limit) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound && kind == FileKind::Pdf => {
-            glib = true;
-            cmd = Command::new("python3");
-            cmd.args(["-I", "-c", include_str!("poppler.py")])
-                .arg(&path)
-                .arg("text-boxes");
-            output(cmd, cancel, limit)?
-        }
-        r => r?,
-    };
+    let bytes = output(cmd, cancel, 32 << 20)?;
     let text = String::from_utf8_lossy(&bytes);
     let mut pages = Vec::new();
     if kind == FileKind::Pdf {
-        pages = if glib {
-            super::text::parse_pages(&text)?
-        } else {
-            super::text::parse_document_pages(&text, &path, 1, cancel)?
-        };
+        pages = super::text::parse_pages(&text)?;
     } else {
         // miniexp prints one root expression per physical page. Quoted strings
         // can span lines and contain escaped quotes and parentheses.
@@ -188,7 +308,7 @@ pub fn text_layer(path: &Path, kind: FileKind, cancel: &AtomicBool) -> io::Resul
     if pages.iter().all(|p| p.text.is_empty()) {
         return Err(io::Error::other("This scan has no searchable text layer."));
     }
-    Ok(TextLayer { pages })
+    Ok(TextLayer::exact(pages))
 }
 
 #[cfg(test)]
@@ -211,7 +331,7 @@ mod tests {
           </line></block></flow></page></doc>"#,
         )
         .unwrap();
-        let layer = TextLayer { pages };
+        let layer = TextLayer::exact(pages);
         let hits = layer.find("маяк", &AtomicBool::new(false));
         assert_eq!(hits.iter().map(|h| h.page).collect::<Vec<_>>(), [1, 1, 3]);
         for hit in &hits {
@@ -234,12 +354,10 @@ mod tests {
     #[test]
     fn greek_search_matches_final_sigma_and_preserves_printed_spelling() {
         let text = "İ · ΚΟΣΜΟΣ κόσμος";
-        let layer = TextLayer {
-            pages: vec![PageText {
-                text: text.into(),
-                ..Default::default()
-            }],
-        };
+        let layer = TextLayer::exact(vec![PageText {
+            text: text.into(),
+            ..Default::default()
+        }]);
         for query in ["ΚΟΣΜΟΣ", "κοσμος", "κοσμοσ"] {
             let hits = layer.find(query, &AtomicBool::new(false));
             assert_eq!(hits.len(), 1);
@@ -252,19 +370,45 @@ mod tests {
     #[test]
     fn unicode_excerpt_uses_original_text_after_a_length_changing_case_fold() {
         let prefix = "İ".repeat(64);
-        let layer = TextLayer {
-            pages: vec![
-                PageText::default(),
-                PageText {
-                    text: format!("{prefix} Маяк\nу моря"),
-                    ..Default::default()
-                },
-            ],
-        };
+        let layer = TextLayer::exact(vec![
+            PageText::default(),
+            PageText {
+                text: format!("{prefix} Маяк\nу моря"),
+                ..Default::default()
+            },
+        ]);
         let hits = layer.find("маяк у", &AtomicBool::new(false));
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].page, 2);
         assert!(hits[0].excerpt.starts_with('…'));
         assert!(hits[0].excerpt.ends_with("Маяк у моря"));
+    }
+
+    #[test]
+    fn plain_matches_are_provisional_until_their_page_text_is_known() {
+        let exact = PageText {
+            text: "Агни\nи агни".into(),
+            ..Default::default()
+        };
+        let layer = TextLayer::from_pages(
+            vec!["агни".into(), "Агни и агни, агни".into(), String::new()],
+            [(2, exact)],
+        );
+        let hits = layer.find("АГНИ", &AtomicBool::new(false));
+        assert_eq!(
+            hits.iter().map(|h| (h.page, h.exact)).collect::<Vec<_>>(),
+            [(1, false), (2, true), (2, true)]
+        );
+        // The shown page text wins over its plain extraction.
+        let refined = layer.refine(2, "агни");
+        assert_eq!(refined.len(), 2);
+        assert_eq!(
+            &layer.page(2).unwrap().text[refined[1].bytes.clone()],
+            "агни"
+        );
+        // Without geometry the plain text still leads to the page.
+        let fallback = layer.refine(1, "агни");
+        assert_eq!((fallback.len(), fallback[0].exact), (1, true));
+        assert!(layer.refine(3, "агни").is_empty());
     }
 }

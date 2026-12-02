@@ -1531,6 +1531,7 @@ mod tests {
             page: 3,
             bytes: 7..10,
             excerpt: "rav".into(),
+            exact: true,
         };
         let mut text = Text::new(None);
         let region = text.show_search(&hit, &page).unwrap();

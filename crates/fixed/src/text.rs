@@ -138,17 +138,6 @@ pub(crate) fn parse_pages(xml: &str) -> io::Result<Vec<PageText>> {
     parse_rotated_pages(xml, None)
 }
 
-pub(crate) fn parse_document_pages(
-    xml: &str,
-    path: &Path,
-    first: u32,
-    cancel: &AtomicBool,
-) -> io::Result<Vec<PageText>> {
-    let mut pages = parse_rotated_pages(xml, Some((path, first, cancel)))?;
-    reading_order::restore(&mut pages, path, first, cancel)?;
-    Ok(pages)
-}
-
 fn parse_rotated_pages(
     xml: &str,
     source: Option<(&Path, u32, &AtomicBool)>,
