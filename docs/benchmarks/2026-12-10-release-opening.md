@@ -1,6 +1,6 @@
 # Opening books with full LTO on 10 December 2026
 
-The static x86_64 builds from releases v0.1.26, v0.1.33 and v0.1.34 were checked against their published SHA256SUMS. The full-LTO column uses the executable produced by `mise run dist`. All timings are from one Intel Core i5-13420H running Void Linux.
+The static x86_64 builds from releases v0.1.26, v0.1.33 and v0.1.34 were checked against their published SHA256SUMS. The full-LTO column uses the executable produced by `mise run dist` for the profile change in `2ad37ba`, before the subsequent startup-resize fix. All timings are from one Intel Core i5-13420H running Void Linux.
 
 ## Direct opening and the local library
 
@@ -76,4 +76,6 @@ The size comparison used the same source, six build jobs, initially empty Cargo 
 | aarch64 Linux musl | 22,001,048 | 19,398,936 | 2.48 MiB (11.83%) |
 | x86_64 Linux glibc | 26,208,112 | 23,006,024 | 3.05 MiB (12.22%) |
 
-The final packaged x86_64 musl executable measured 21,980,360 bytes (SHA-256 `26b2f91d3bf74d15609bf17202aefa4ff25140bc1fde900b93a2edb2efc89e5a`). The aarch64 executable measured 19,398,936 bytes (`679d79a81eed04a284c80c6b6e5202f350852fa75ca6fcf2c5f64d4503d781fd`). The aarch64 package passed functional Markdown and large-PDF search checks under QEMU. The latency figures above apply to native x86_64.
+The packaged x86_64 musl executable at the profile change measured 21,980,360 bytes (SHA-256 `26b2f91d3bf74d15609bf17202aefa4ff25140bc1fde900b93a2edb2efc89e5a`). The aarch64 executable measured 19,398,936 bytes (`679d79a81eed04a284c80c6b6e5202f350852fa75ca6fcf2c5f64d4503d781fd`). That aarch64 package passed functional Markdown and large-PDF search checks under QEMU. The latency figures above apply to native x86_64.
+
+The subsequent fix registers the terminal resize signal before the first frame. Its packaged x86_64 executable is 21,980,744 bytes (`199e709085837ee9b07d7fa87457735d64392c0a2979b78e8af461bef5212caa`) and aarch64 is 19,399,192 bytes (`1e6c44255f544d6a0ee0c59b16f79101d4741fbd9f1078026c1c566fd5e5a34e`). A PTY regression test changes from 230 × 160 cells to 46 × 16 while the first frame is still being written and requires a complete narrow shelf without keyboard input. This case failed on v0.1.34 and on the profile-only build, and passed on the updated x86_64 package.

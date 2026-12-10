@@ -43,6 +43,48 @@ def start_shelf(binary, directory, library, rows, columns):
     return child, terminal
 
 
+def resize_during_first_frame(binary, directory):
+    library = directory / "Library"
+    library.mkdir()
+    # A full list makes the first frame larger than the Linux PTY output queue.
+    # Once its prefix arrives, the reader cannot finish writing it until we drain it.
+    for index in range(160):
+        (library / (f"Folder {index:03d} " + "x" * 145)).mkdir()
+    config = directory / "botui"
+    config.mkdir()
+    (config / "config.toml").write_text("local_grid = false\nopaque_background = true\n")
+    child, terminal = start_shelf(binary, directory, library, 160, 230)
+    stream = bytearray()
+    resized = False
+    deadline = time.monotonic() + 8
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            assert remaining > 0 and select.select([terminal], [], [], remaining)[0], (
+                "Local library did not repaint after resizing during its first frame"
+            )
+            stream.extend(os.read(terminal, 65536 if resized else 256))
+            if not resized and b"\x1b[?2026h" in stream:
+                # The frame already uses the wide size. Send only SIGWINCH via
+                # the PTY, with no keyboard input to cause an unrelated repaint.
+                fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 16, 46, 460, 320))
+                resized = True
+            frames = stream.split(b"\x1b[?2026l")
+            if len(frames) >= 3:
+                assert b"\x1b[160;" in frames[0], "Expected the original wide frame"
+                narrow = frames[1]
+                rows = re.findall(rb"\x1b\[(\d+);\d+H", narrow)
+                assert b"1 Folders" in narrow and max(map(int, rows), default=0) == 16, (
+                    "Expected the complete narrow shelf without additional input"
+                )
+                print("Local library repainted at 46×16 after resizing during its first frame.")
+                return
+    finally:
+        os.kill(child, signal.SIGTERM)
+        os.waitpid(child, 0)
+        os.close(terminal)
+
+
 def check(binary, directory, listing=False):
     library = directory / "Library"
     library.mkdir()
@@ -228,6 +270,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", nargs="?", type=Path, default=ROOT / "target/debug/botui")
     binary = parser.parse_args().binary.resolve()
+    with tempfile.TemporaryDirectory(prefix="botui-local-resize-") as tmp:
+        resize_during_first_frame(binary, Path(tmp))
     for listing in (False, True):
         with tempfile.TemporaryDirectory(prefix="botui-local-startup-") as tmp:
             check(binary, Path(tmp), listing)

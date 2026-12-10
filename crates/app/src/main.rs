@@ -100,6 +100,8 @@ impl Screen {
             crossterm::event::EnableFocusChange,
             EnableBracketedPaste
         )?;
+        // Keep resize events arriving between the first size query and the first input read.
+        terminal_input::listen_for_resize()?;
         let terminal = AppTerminal::new()?;
         Ok((guard, terminal))
     }

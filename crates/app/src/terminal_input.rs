@@ -54,6 +54,10 @@ fn with_input<T>(f: impl FnOnce(&mut Input) -> io::Result<T>) -> io::Result<T> {
     })
 }
 
+pub(crate) fn listen_for_resize() -> io::Result<()> {
+    with_input(|_| Ok(()))
+}
+
 pub(crate) fn graphics(wait: bool) -> Poll<Option<Picker>> {
     with_input(|input| {
         if input.graphics_result.is_none() && input.query.is_none() {
