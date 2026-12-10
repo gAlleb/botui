@@ -138,7 +138,7 @@ sys.stdout.buffer.write(b'P6\\n20 30\\n255\\n'+bytes([76])*1800)
 """)
     program.chmod(0o755)
     program=bin_dir/'pdftotext'
-    program.write_text("""#!/usr/bin/env python3
+    program.write_text(r"""#!/usr/bin/env python3
 import sys
 from pathlib import Path
 pages = ['Lighthouse on the north shore', '', 'Lighthouse by the southern bay']
@@ -146,8 +146,13 @@ first = int(sys.argv[sys.argv.index('-f') + 1]) if '-f' in sys.argv else 1
 last = int(sys.argv[sys.argv.index('-l') + 1]) if '-l' in sys.argv else len(pages)
 with (Path(__file__).parent / 'reads').open('a') as log:
     print(f'{first}-{last}', file=log)
+requested = pages[first - 1:last]
+if '-bbox-layout' not in sys.argv:
+    for text in requested:
+        print(text, end='\f')
+    sys.exit(0)
 print('<doc>')
-for text in pages[first - 1:last]:
+for text in requested:
     print('<page width="120" height="175"><flow><block><line>')
     for i, word in enumerate(text.split()):
         print(f'<word xMin="{i*20}" yMin="20" xMax="{i*20+18}" yMax="30">{word}</word>')
