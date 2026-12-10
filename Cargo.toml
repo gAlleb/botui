@@ -11,7 +11,7 @@ publish = false
 
 [profile.release]
 strip = "symbols"
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 opt-level = "s"
 
