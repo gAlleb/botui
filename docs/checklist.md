@@ -71,6 +71,14 @@ python3 scripts/smoke-reader-frame.py --book "/path/to/book.epub" --word "lighth
 
 It finds the word, saves and reopens, turns away and back, resizes with a Vim selection, compares the copied paragraph, and checks the saved source address on reopen.
 
+To check a whole illustrated EPUB or FB2, run the pagination check with the local files:
+
+```sh
+cargo run --locked -p botui-formats --example check-pagination -- "/path/to/book.epub" "/path/to/book.fb2"
+```
+
+For both pagination settings it walks every single page and two-page spread, then returns through the same views in reverse. It compares text, source positions and illustration rows to continuous scroll with the same column width. Use the terminal check above to exercise reopening, resizing and drawing actual images.
+
 On Linux, add `--metrics` to run once with inline illustrations and once without them. Each run gets a fresh BOTUI profile. Choose an illustrated passage to exercise its cache. The script prints one JSON record per run with the executable and book hashes, time in milliseconds, reader RSS and process peak RSS in KiB, and bytes in the private disk cache. Decoded illustrations live in process memory. Compare RSS at the same steps with `--images on` and `--images off`; the difference includes reflow and rendering allocations.
 
 For comparisons between machines, set `BOTUI_BINARY` to the same release, use identical book bytes and the same search word, run three times on each machine and compare medians per step. If comparing illustration modes, alternate which runs first. The terminal is 115×30 cells and shrinks to 79×23. Timings include tmux input, redraw and two matching screen captures polled 40 ms apart. Opening allows 60 s, search 30 s and individual turns/resizes 8 s. These are test timeouts. The first open uses an empty application profile with the regular OS page cache.
