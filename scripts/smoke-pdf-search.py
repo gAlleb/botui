@@ -16,9 +16,9 @@ spec.loader.exec_module(s)
 BINARY = Path(os.environ.get('BOTUI_BINARY', s.ROOT / 'target/debug/botui')).resolve()
 
 
-def pdf():
-    objects = [b'<< /Type /Catalog /Pages 2 0 R >>', b'<< /Type /Pages /Count 3 /Kids [3 0 R 5 0 R 7 0 R] >>']
-    contents = [b'BT /F1 18 Tf 30 740 Td (lighthouse alpha lighthouse bravo) Tj 0 -600 Td (lighthouse charlie) Tj ET', b'', b'BT /F1 18 Tf 30 300 Td (lighthouse delta) Tj ET']
+def pdf(contents):
+    kids = ' '.join(f'{3 + 2 * i} 0 R' for i in range(len(contents)))
+    objects = [b'<< /Type /Catalog /Pages 2 0 R >>', f'<< /Type /Pages /Count {len(contents)} /Kids [{kids}] >>'.encode()]
     for i, content in enumerate(contents):
         objects.append(f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Contents {4 + i * 2} 0 R >>'.encode())
         objects.append(f'<< /Length {len(content)} >>\nstream\n'.encode() + content + b'\nendstream')
@@ -36,7 +36,12 @@ def check(root, mode, fallback=False, zoom=100, rotate=False):
     d = root / (mode + ('-fallback' if fallback else '') + f'-{zoom}-{rotate}')
     (d / 'config/botui').mkdir(parents=True)
     (d / 'config/botui/config.toml').write_text(f'reading_layout = "{mode}"\nscan_zoom = {zoom}\n')
-    book = d / 'search.pdf'; book.write_bytes(pdf())
+    book = d / 'search.pdf'
+    book.write_bytes(pdf([
+        b'BT /F1 18 Tf 30 740 Td (lighthouse alpha lighthouse bravo) Tj 0 -600 Td (lighthouse charlie) Tj ET',
+        b'',
+        b'BT /F1 18 Tf 30 300 Td (lighthouse delta) Tj ET',
+    ]))
     helpers = d / 'bin'; helpers.mkdir()
     for name in ['wl-copy', 'xclip', 'xsel', 'pbcopy']:
         p = helpers / name; p.write_text('#!/bin/sh\n/bin/cat > "$HOME/copied"\n'); p.chmod(0o755)
@@ -140,8 +145,50 @@ def check(root, mode, fallback=False, zoom=100, rotate=False):
         t.run('kill-server', required=False)
 
 
+def check_large_text_layer(root):
+    pdftotext = shutil.which('pdftotext')
+    if pdftotext is None:
+        print('SKIP dictionary search with oversized word boxes: pdftotext unavailable')
+        return
+    d = root / 'large-text-layer'
+    helpers = d / 'bin'
+    helpers.mkdir(parents=True)
+    book = d / 'dictionary.pdf'
+    contents = [b''] * 130
+    contents[126] = b'BT /F1 18 Tf 30 740 Td (Agni first entry) Tj ET'
+    contents[129] = b'BT /F1 18 Tf 30 740 Td (Agni second entry) Tj ET'
+    book.write_bytes(pdf(contents))
+
+    # A small output limit reproduces a dictionary whose full word boxes are
+    # too large. Poppler still produces the real text and geometry of each page.
+    wrapper = helpers / 'pdftotext'
+    wrapper.write_text(f"""#!{sys.executable}
+import subprocess
+import sys
+data = subprocess.check_output([{pdftotext!r}, *sys.argv[1:]])
+if '-bbox-layout' in sys.argv and len(data) > 4096:
+    sys.exit('word boxes exceed the test limit')
+sys.stdout.buffer.write(data)
+""")
+    wrapper.chmod(0o755)
+    path = str(helpers) + os.pathsep + os.environ['PATH']
+    t = s.Terminal(d, Path('/usr/bin/env'), args=['PATH=' + path, str(BINARY), str(book)])
+    try:
+        t.see('1 / 130')
+        t.keys('Space', 'f'); t.see('Find in text layer'); t.type('agni'); t.keys('Enter')
+        t.see('Match 1 / 2'); t.see('127 / 130')
+        t.keys('F5'); frame = t.see('Search results')
+        assert 'Agni first entry' in frame and 'Agni second entry' in frame, frame
+        t.keys('End', 'Enter'); t.see('Match 2 / 2'); t.see('130 / 130')
+        t.keys('N'); t.see('Match 1 / 2'); t.see('127 / 130')
+        print('PASS PDF dictionary search with oversized word boxes', flush=True)
+    finally:
+        t.run('kill-server', required=False)
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='botui-pdf-search-') as tmp:
+        check_large_text_layer(Path(tmp))
         for mode in ['single', 'spread', 'scroll']:
             check(Path(tmp), mode)
         gi = subprocess.run([sys.executable, '-I', '-c', "import gi, cairo; gi.require_version('Poppler', '0.18'); from gi.repository import Poppler"], capture_output=True)
