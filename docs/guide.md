@@ -308,6 +308,10 @@ BookOrbit notes belong to an account and edition. Reading the same download offl
 
 In **Space a s**, In sync counts local marks whose current revision has been acknowledged. Select a Go row to visit a local, pending or unconfirmed mark. Sync now retries uploads separately.
 
+**Copy a citation.** Press **Space a a**, select a saved annotation and press **C**. Paste the Markdown quote into your notes. It includes available authors, title, section or page and a local return link. Page-only notes cite the page. Private comments stay out of the quote. **Y** still copies plain text.
+
+Run `botui --open 'botui://open/…'` with the full link. For clickable links on Linux, the optional `scripts/botui-url.desktop` can be registered for `x-scheme-handler/botui` after installing the new binary. BOTUI only accepts links created in this profile. Keep the local file or download at its original path and retain the annotation. If the file changes or the annotation disappears, the reader reports the problem. No server, login or local path is embedded in the link.
+
 **Space a a** opens the searchable list of highlights and notes. Select an entry to see its text and position in the book/section or its page number; use **Go**, **Edit**, **Color**, **Delete** or **Export**. **Space a p** adds a page note to a fixed-page document. Notes and highlights remain available locally. When you open an edition from a connected BookOrbit shelf, BOTUI synchronizes passage comments, colors and deletions in both directions: text uses exact CFI ranges, and PDF text highlights use page coordinates. Changes made offline are sent when you reopen that edition through BookOrbit. **Space a s** shows synchronization status and offers **Sync now / retry unconfirmed uploads**.
 
 From the start screen, press **A** for **Highlights & notes**. Type a book filename, quote or comment to find annotations saved on this device. Enter or click a result to open its passage in the matching edition. Annotations from unavailable files can still be read in the list.

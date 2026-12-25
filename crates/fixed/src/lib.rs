@@ -91,6 +91,15 @@ pub fn page_info(
     kind: FileKind,
     cancel: &AtomicBool,
 ) -> io::Result<(u32, Option<String>)> {
+    let (count, meta) = page_metadata(path, kind, cancel)?;
+    Ok((count, (!meta.title.is_empty()).then_some(meta.title)))
+}
+
+pub fn page_metadata(
+    path: &Path,
+    kind: FileKind,
+    cancel: &AtomicBool,
+) -> io::Result<(u32, botui_formats::BookMetadata)> {
     let path = path.canonicalize()?;
     let cmd = match kind {
         FileKind::Pdf => {
@@ -117,13 +126,21 @@ pub fn page_info(
         .and_then(|v| v.trim().parse().ok())
         .filter(|v| *v > 0)
         .ok_or_else(|| io::Error::other("Could not read the page count"))?;
-    let title = s
-        .lines()
-        .find_map(|l| l.strip_prefix("Title:"))
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    Ok((count, title))
+    let field = |name: &str| {
+        s.lines()
+            .find_map(|l| l.strip_prefix(name))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    Ok((
+        count,
+        botui_formats::BookMetadata {
+            title: field("Title:").unwrap_or_default(),
+            authors: field("Author:").into_iter().collect(),
+            ..Default::default()
+        },
+    ))
 }
 pub const MAX_PDF_SIDE: u16 = 2800; // A square RGB PPM still fits the 24 MiB decoder budget.
 pub fn page(

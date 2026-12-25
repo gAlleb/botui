@@ -20,10 +20,10 @@ use std::{
 };
 use unicode_truncate::UnicodeTruncateStr;
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct NoteId {
-    edition: String,
-    id: String,
+    pub(crate) edition: String,
+    pub(crate) id: String,
 }
 
 impl NoteId {

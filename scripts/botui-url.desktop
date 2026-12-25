@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=BOTUI
+Exec=botui --open %u
+Terminal=true
+NoDisplay=true
+MimeType=x-scheme-handler/botui;

@@ -1865,8 +1865,13 @@ pub fn read_server(
     let started_finished = reader.finished;
     if let Some(target) = at.annotation {
         let note = target.resolve(state.as_ref())?;
-        reader.jump_to(note.anchor());
-        reader.dirty = true;
+        if at.jump.is_none() {
+            reader.jump_to(note.anchor());
+            reader.dirty = true;
+        } else {
+            reader.study.cursor = Some(note.anchor());
+            reader.study.selection = note.range();
+        }
     }
     let mut observed = (start, reader.finished);
     let mut last_save = Instant::now();

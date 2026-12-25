@@ -234,6 +234,7 @@ impl Text {
                         ("[N Edit]", KeyCode::Char('n')),
                         ("[H Color]", KeyCode::Char('h')),
                         ("[Y Copy]", KeyCode::Char('y')),
+                        ("[C Cite]", KeyCode::Char('c')),
                         ("[Del Delete]", KeyCode::Delete),
                         ("[/ Find]", KeyCode::Char('/')),
                         ("[E Export]", KeyCode::Char('e')),
@@ -384,6 +385,13 @@ impl Text {
                         )? == Some(1)
                     {
                         self.notes = store.delete_note(&n.id)?;
+                    }
+                }
+                KeyCode::Char('c' | 'C') => {
+                    if let Some(n) = note {
+                        self.message = crate::passage::copy(path, store, n, None, &n.quote)
+                            .map(str::to_owned)
+                            .unwrap_or_else(|e| e.to_string());
                     }
                 }
                 KeyCode::Char('y' | 'Y') => {

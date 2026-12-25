@@ -33,9 +33,9 @@ pub fn print(path: &Path, toc: bool, mut out: impl Write) -> crate::Result<()> {
     let mut meta = botui_formats::book_metadata(path)?;
     let mut pages = None;
     if !kind.readable() {
-        let (count, title) = botui_fixed::page_info(path, kind, &cancel)?;
+        let (count, details) = botui_fixed::page_metadata(path, kind, &cancel)?;
         pages = Some(count);
-        meta.title = title.unwrap_or_default();
+        meta = details;
     } else if matches!(kind, FileKind::Markdown | FileKind::Cbz | FileKind::Cbr) {
         let doc = botui_formats::open_document(path)?;
         if !doc.image_pages.is_empty() {

@@ -177,7 +177,7 @@ pub(super) fn read_pages(
     }
     let mut finished = !fresh && saved.as_ref().is_some_and(|s| s.finished);
     let initial_finished = finished;
-    let initial_offset = offset;
+    let mut initial_offset = offset;
     let mut observed = (n, offset, finished);
     let mut checkpoint = saved.unwrap_or_else(|| Saved {
         theme: "terminal".into(),
@@ -212,7 +212,11 @@ pub(super) fn read_pages(
         offset = location.offset;
         crop = location.crop;
         reveal = Some(region);
-        dirty = true;
+        dirty = at.jump.is_none();
+        if !dirty {
+            initial_offset = offset;
+            observed = (n, offset, finished);
+        }
     }
     let mut text = text::Text::new(store.as_ref());
     let mut annotation_sync = (kind == FileKind::Pdf)

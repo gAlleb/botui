@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Copy one Markdown citation with C in Highlights & notes and return to it with `botui --open LINK`. Links are local to the profile and check the edition.
 - Assign a key to a Space command or `nop` per mode. Reload bindings with `Space K` and check active shortcuts and conflicts in F1.
 - Read a saved comment at the cursor or selection with Space a r in text books and PDFs without entering edit mode.
 - Select, copy and highlight entire words rejoined across printed lines, including styled FB2 text.

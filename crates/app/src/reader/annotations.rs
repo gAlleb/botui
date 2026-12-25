@@ -218,6 +218,7 @@ fn list(term: &mut AppTerminal, reader: &mut Reader, store: &LocalState) -> io::
                 ("[N Edit]", KeyCode::Char('n')),
                 ("[H Color]", KeyCode::Char('h')),
                 ("[Y Copy]", KeyCode::Char('y')),
+                ("[C Cite]", KeyCode::Char('c')),
                 ("[Del Delete]", KeyCode::Delete),
                 ("[/ Find]", KeyCode::Char('/')),
                 ("[E Export]", KeyCode::Char('e')),
@@ -358,7 +359,7 @@ fn list(term: &mut AppTerminal, reader: &mut Reader, store: &LocalState) -> io::
                             Some(note),
                             matches!(key, KeyCode::Char('h' | 'H')),
                         )?,
-                        KeyCode::Char('y' | 'Y') => {
+                        KeyCode::Char('y' | 'Y' | 'c' | 'C') => {
                             let quote = if note.quote.is_empty() {
                                 reader
                                     .doc
@@ -369,7 +370,20 @@ fn list(term: &mut AppTerminal, reader: &mut Reader, store: &LocalState) -> io::
                             } else {
                                 note.quote.clone()
                             };
-                            super::clipboard::copy(&quote)?;
+                            if matches!(key, KeyCode::Char('c' | 'C')) {
+                                let result = crate::passage::copy(
+                                    &reader.source,
+                                    store,
+                                    note,
+                                    Some(&reader.doc),
+                                    &quote,
+                                );
+                                let message =
+                                    result.map(str::to_owned).unwrap_or_else(|e| e.to_string());
+                                crate::prompt::message(term, "Markdown citation", &message)?;
+                            } else {
+                                super::clipboard::copy(&quote)?;
+                            }
                         }
                         KeyCode::Delete
                             if crate::prompt::choose(

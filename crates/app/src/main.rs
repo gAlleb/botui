@@ -17,6 +17,7 @@ mod lookup;
 mod offline;
 mod opds_settings;
 mod overlay;
+mod passage;
 mod picker;
 mod preferences;
 mod print;
@@ -74,6 +75,7 @@ Options:
   --no-images FILE         hide inline images for this reading session
   --info FILE              print title, authors, format and file size
   --toc FILE               print the numbered outline (page numbers for PDF and DjVu)
+  --open LINK              open a local botui:// citation link
   --resume                 reopen the last unfinished local book or download
   --server URL             open a BookOrbit server
   --opds URL               open an OPDS catalog
@@ -95,6 +97,10 @@ struct Screen;
 impl Screen {
     fn enter() -> io::Result<(Self, AppTerminal)> {
         offline::reconnect::start();
+        Self::local()
+    }
+
+    fn local() -> io::Result<(Self, AppTerminal)> {
         crate::settings::detect_terminal();
         enable_raw_mode()?;
         // Keep the guard alive through partial setup, input errors and unwinding.
@@ -160,6 +166,7 @@ enum Start {
     File(PathBuf),
     Open(PathBuf, launch::Options),
     Resume,
+    Citation(String),
     Inspect(PathBuf, bool),
     SyncTex(String, PathBuf),
     Help,
@@ -174,6 +181,11 @@ fn arguments() -> Result<Start> {
     let start = match args.next() {
         None => Start::Shelf(None),
         Some(v) if v == "--resume" => Start::Resume,
+        Some(v) if v == "--open" => Start::Citation(
+            args.next()
+                .and_then(|v| v.into_string().ok())
+                .ok_or("Supply a BOTUI citation link")?,
+        ),
         Some(v) if v == "--page" || v == "--chapter" || v == "--no-images" => {
             let (path, options) = launch::parse(std::iter::once(v).chain(&mut args))?;
             Start::Open(path, options)
@@ -609,6 +621,9 @@ fn run() -> Result<()> {
     }
     if let Start::Inspect(path, toc) = &start {
         return inspect::print(path, *toc, io::stdout().lock());
+    }
+    if let Start::Citation(link) = &start {
+        return passage::open(link);
     }
     settings::Settings::initialize()?;
     if let Start::CheckBookmarks(title) = &start {

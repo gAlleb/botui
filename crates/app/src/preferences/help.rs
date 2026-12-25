@@ -358,6 +358,10 @@ pub(super) fn entries() -> Vec<Entry> {
         &mut rows,
         "Panels & editors",
         &[
+            (
+                "Y / C",
+                "Highlights & notes: copy plain text / copy a Markdown citation with a local return link",
+            ),
             ("Esc", "Close a panel or cancel note edits"),
             (
                 "Ctrl+S or Ctrl+Enter / Enter",
