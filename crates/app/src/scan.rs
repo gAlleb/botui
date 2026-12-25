@@ -19,7 +19,7 @@ use crate::{
 };
 use botui_core::Anchor;
 use botui_formats::FileKind;
-use botui_store::{LocalState, Saved};
+use botui_store::Saved;
 use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind};
 use history::Location;
 use ratatui::{
@@ -70,9 +70,10 @@ pub(super) fn read_pages(
     let count_job = album
         .is_none()
         .then(|| worker.start(move |cancel| botui_fixed::page_info(&p, kind, cancel)));
-    let mut store = LocalState::for_file(path)
-        .map_err(|e| notices.push(e.to_string()))
-        .ok();
+    let mut store =
+        crate::annotation_sync::store_for(path, live.as_ref().and_then(|p| p.annotations.as_ref()))
+            .map_err(|e| notices.push(e.to_string()))
+            .ok();
     let mut message = String::new();
     let prefs =
         crate::settings::book::BookSettings::effective_with_notice(store.as_ref(), |msg| {

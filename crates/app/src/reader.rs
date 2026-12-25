@@ -1783,7 +1783,11 @@ pub fn read_server(
     }
     let mut viewer = crate::cover_viewer::Viewer::default();
     let before = notices.len();
-    let (mut state, mut saved) = match LocalState::for_file(path).and_then(|store| {
+    let (mut state, mut saved) = match crate::annotation_sync::store_for(
+        path,
+        live.as_ref().and_then(|p| p.annotations.as_ref()),
+    )
+    .and_then(|store| {
         let saved = store.load()?;
         Ok((Some(store), saved))
     }) {

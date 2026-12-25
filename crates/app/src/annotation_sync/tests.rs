@@ -109,6 +109,45 @@ fn sync(store: &LocalState, mapper: &mut Mapper, server: &Server) -> engine::Rep
     engine::sync(store, "test", 9, mapper, server, false).unwrap()
 }
 #[test]
+fn deleting_in_one_account_cannot_delete_another_accounts_note() {
+    let (dir, store, mut mapper, alpha) = fixture();
+    let beta = Server::default();
+    let account = |name| {
+        LocalState::in_directory(
+            &dir.path().join("book.epub"),
+            &dir.path().join("state"),
+            None,
+        )
+        .unwrap()
+        .with_note_owner(name, 9)
+    };
+    add(&store, None, "do not auto-publish");
+    let a = account("alpha");
+    let b = account("beta");
+    add(&a, None, "alpha");
+    engine::sync(&a, "alpha-1-9", 9, &mut mapper, &alpha, false).unwrap();
+    engine::sync(&b, "beta-1-9", 9, &mut mapper, &beta, false).unwrap();
+    assert!(beta.items.borrow().is_empty());
+    assert!(b.notes().unwrap().is_empty());
+    add(&b, None, "beta");
+    engine::sync(&b, "beta-1-9", 9, &mut mapper, &beta, false).unwrap();
+    beta.items.borrow_mut().clear();
+    engine::sync(&b, "beta-1-9", 9, &mut mapper, &beta, false).unwrap();
+    engine::sync(
+        &account("alpha"),
+        "alpha-1-9",
+        9,
+        &mut mapper,
+        &alpha,
+        false,
+    )
+    .unwrap();
+    assert!(b.notes().unwrap().is_empty());
+    assert_eq!(alpha.items.borrow().len(), 1);
+    assert_eq!(alpha.items.borrow()[0].note.as_deref(), Some("alpha"));
+    assert_eq!(store.notes().unwrap().len(), 1);
+}
+#[test]
 fn annotations_create_edit_color_delete_and_remote_import_in_both_directions() {
     let (_dir, store, mut mapper, server) = fixture();
     add(&store, None, "local");

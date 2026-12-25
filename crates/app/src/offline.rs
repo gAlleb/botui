@@ -180,6 +180,9 @@ impl Copy {
         }
         current
     }
+    pub(super) fn note_owner(&self) -> (&str, u64) {
+        (&self.account, self.base.file_id)
+    }
     pub(crate) fn pending_for(&self, account: &str, file: u64) -> Option<&Move> {
         self.pending
             .as_ref()

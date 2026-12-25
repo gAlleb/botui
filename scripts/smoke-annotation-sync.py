@@ -47,8 +47,13 @@ def state(tmp):
     paths=list((tmp/'state/botui/positions').glob('*.notes'))
     if not paths:return None,None
     return paths[0],json.loads(paths[0].read_text())
+def notebook(v):
+    # The single-account fixture must use exactly one scoped notebook.
+    if not v or not isinstance(v, dict):return {'notes':v or []}
+    assert not v['notes'] and len(v['profiles'])==1, v
+    return next(iter(v['profiles'].values()))
 def notes(tmp):
-    _,v=state(tmp);return v.get('notes',[]) if isinstance(v,dict) else v or []
+    _,v=state(tmp);return notebook(v)['notes']
 def sync_now(t):
     t.keys('Escape','Space','a','s');t.see('BookOrbit annotations')
     t.keys('End','Up','Enter')
@@ -90,7 +95,7 @@ with tempfile.TemporaryDirectory(prefix='botui-annotation-sync-') as temp,s.Fixt
         t.keys('Space','a','a');t.see('Browser comment');t.keys('Escape')
         # Read-only HTTP failure must preserve the local note; edits while disconnected are durable.
         server.offline=True
-        path,v=state(tmp);v['notes'][0]['body']='Offline edit';v['notes'][0]['updated']+=1;path.write_text(json.dumps(v))
+        path,v=state(tmp);n=notebook(v)['notes'][0];n['body']='Offline edit';n['updated']+=1;path.write_text(json.dumps(v))
         sync_now(t)
         time.sleep(.5)
         t.keys('Space','a','s');t.see('Annotations pending locally');t.keys('Escape')
@@ -130,7 +135,7 @@ with tempfile.TemporaryDirectory(prefix='botui-annotation-sync-') as temp,s.Fixt
         a['note']='PDF browser comment';sync_now(t)
         def pdf_notes():
             for p in (tmp/'state/botui/positions').glob('*.notes'):
-                v=json.loads(p.read_text());ns=v.get('notes',[]) if isinstance(v,dict) else v
+                v=json.loads(p.read_text());ns=notebook(v)['notes']
                 if any(n.get('pdf_regions') for n in ns):return ns
             return []
         wait('PDF browser comment imported',lambda:any(n['body']=='PDF browser comment' for n in pdf_notes()))
@@ -147,3 +152,54 @@ with tempfile.TemporaryDirectory(prefix='botui-annotation-sync-') as temp,s.Fixt
         t.keys('Space','q');s.formats(t)
         print('PASS reader selection → BookOrbit, browser comment/color → reader, offline retry, partial MathML range/reopen, remote delete and PDF geometry/comment round trip')
     finally:t.run('kill-server',required=False)
+
+# Two logins, identical EPUB bytes and file ids, one XDG profile. Opening B must
+# not send a local note to B or display an imported note from A.
+with tempfile.TemporaryDirectory(prefix='botui-note-accounts-') as name, s.Fixture(False) as server:
+    tmp = Path(name)
+    server.RequestHandlerClass = Handler
+    server.next_id = server.annotation_reads = 0
+    server.offline = False
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{server.server_port}/reader'
+    accounts = {'alpha': [], 'beta': []}
+    for step, user in enumerate(('alpha', 'beta', 'alpha')):
+        s.USER = user
+        server.annotations = accounts[user]
+        reads = server.annotation_reads
+        t = s.Terminal(tmp, BINARY, url)
+        try:
+            s.login(t, url)
+            t.keys('Enter')
+            t.click('EPUB', s.formats(t))
+            frame = t.see('показаны')
+            wait('annotations fetched', lambda: server.annotation_reads > reads)
+            if step == 0:
+                row, line = next((i,l) for i,l in enumerate(frame.splitlines(),1) if 'показаны' in l)
+                x = line.index('показаны') + 1
+                t.type(f'\x1b[<0;{x};{row}M\x1b[<0;{x};{row}m' * 2)
+                t.see('SELECT')
+                t.keys('Space','a','n')
+                t.see('Note')
+                t.type('Private alpha note')
+                t.keys('C-s')
+                wait('created in alpha', lambda: len(server.annotations) == 1)
+                server.annotations.append(dict(server.annotations[0], id=42, note='Imported alpha note'))
+            elif step == 1:
+                time.sleep(.4)
+                assert not accounts['beta'], accounts
+                t.keys('Space','a','a')
+                time.sleep(.3)
+                assert 'alpha note' not in t.run('capture-pane','-p','-t','shelf').stdout
+                t.keys('Escape')
+            else:
+                t.keys('Space','a','a')
+                t.see('Private alpha note')
+                t.keys('Escape')
+            t.keys('Space','q')
+            s.formats(t)
+            s.quit_shelf(t)
+        finally:
+            t.run('kill-server',required=False)
+    assert not accounts['beta'] and len(accounts['alpha']) == 2, accounts
+    print('PASS identical EPUB annotations stay with their BookOrbit login')

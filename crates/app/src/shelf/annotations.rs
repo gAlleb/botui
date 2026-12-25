@@ -29,7 +29,7 @@ pub(crate) struct NoteId {
 impl NoteId {
     /// Resolve again inside the reader, in case the edition or its notes changed while browsing.
     pub fn resolve(&self, store: Option<&LocalState>) -> io::Result<Note> {
-        let store = store.filter(|s| s.edition_id() == self.edition).ok_or_else(||
+        let store = store.filter(|s| s.note_edition_id() == self.edition).ok_or_else(||
             io::Error::other("The book file has changed. Open the original edition to follow this annotation.")
         )?;
         store
@@ -55,7 +55,7 @@ struct Index {
     job: Option<Ticket<Indexed>>,
 }
 
-fn collect(stop: &AtomicBool) -> Indexed {
+fn collect(stop: &AtomicBool, account: Option<&str>) -> Indexed {
     let library = LibraryNotes::on_device()?;
     let mut hits = Vec::new();
     if library.editions.is_empty() {
@@ -82,13 +82,21 @@ fn collect(stop: &AtomicBool) -> Indexed {
         if seen.insert(path.clone())
             && botui_formats::FileKind::from_path(&path).is_some()
             && path.is_file()
-            && let Ok(state) = LocalState::for_file(&path)
-            && library.editions.contains_key(state.edition_id())
+            && let Ok(state) = crate::annotation_sync::store_for(&path, None)
+            && library.editions.contains_key(&state.note_edition_id())
         {
-            paths.entry(state.edition_id().to_owned()).or_insert(path);
+            paths.entry(state.note_edition_id()).or_insert(path);
         }
     }
     for (edition, notes) in library.editions {
+        if let Some(account) = account
+            && let Some((_, owner)) = edition.split_once('.')
+            && !owner
+                .strip_prefix(account)
+                .is_some_and(|tail| tail.starts_with('-'))
+        {
+            continue;
+        }
         let path = paths.remove(&edition);
         let title = path.as_ref().and_then(|p| p.file_name()).map_or_else(
             || format!("Unavailable edition {}", &edition[..12]),
@@ -174,8 +182,12 @@ impl Shelf {
         notices: &mut Vec<String>,
     ) -> crate::Result<()> {
         loop {
+            let account = self
+                .session
+                .as_ref()
+                .map(|_| crate::offline::account(&self.server, &self.username));
             let index = Index {
-                job: Some(Worker::new().start(collect)),
+                job: Some(Worker::new().start(move |stop| collect(stop, account.as_deref()))),
             };
             let mut search = Search::new(index, "Library highlights & notes");
             let Some(passage) = search.choose(term, |f| self.draw(f))? else {

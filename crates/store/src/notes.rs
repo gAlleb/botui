@@ -157,10 +157,89 @@ impl Note {
 // Sync baselines and visible notes share one atomic replacement. Legacy arrays remain readable.
 #[derive(Default, Serialize, Deserialize)]
 struct NoteFile {
+    #[serde(flatten)]
+    local: Notebook,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    profiles: std::collections::BTreeMap<String, Notebook>,
+}
+#[derive(Default, Serialize, Deserialize)]
+struct Notebook {
     notes: Vec<Note>,
     #[serde(default)]
     sync: std::collections::BTreeMap<String, serde_json::Value>,
 }
+// A file id is unique within one BookOrbit account, just like the downloads index.
+// The journal key also contains the parent book id for requests to the annotations API.
+fn legacy_owner(scope: &str) -> Option<String> {
+    let (parent, file) = scope.rsplit_once('-')?;
+    let (account, book) = parent.rsplit_once('-')?;
+    book.parse::<u64>().ok()?;
+    Some(format!("{account}-{}", file.parse::<u64>().ok()?))
+}
+impl NoteFile {
+    fn notebook(&mut self, owner: Option<&str>) -> &mut Notebook {
+        match owner {
+            Some(key) => self.profiles.entry(key.into()).or_default(),
+            None => &mut self.local,
+        }
+    }
+
+    // Before partitioning, different accounts could link the same note id. A missing
+    // entry in that shared list is not proof of an intentional per-account deletion.
+    // Only migrate a note and its journal together when ownership is unambiguous.
+    fn partition_legacy(&mut self) {
+        use std::collections::BTreeMap;
+        let mut owners: BTreeMap<String, Option<String>> = BTreeMap::new();
+        for (scope, journal) in &self.local.sync {
+            let Some(owner) = legacy_owner(scope) else {
+                continue;
+            };
+            for key in ["links", "pending"] {
+                if let Some(items) = journal[key].as_object() {
+                    for id in items.keys() {
+                        owners
+                            .entry(id.clone())
+                            .and_modify(|v| *v = None)
+                            .or_insert_with(|| Some(owner.clone()));
+                    }
+                }
+            }
+        }
+        let mut moved = std::collections::BTreeSet::new();
+        self.local.notes.retain(|note| {
+            let Some(Some(owner)) = owners.get(&note.id) else {
+                return true;
+            };
+            moved.insert(note.id.clone());
+            self.profiles
+                .entry(owner.clone())
+                .or_default()
+                .notes
+                .push(note.clone());
+            false
+        });
+        for (scope, mut journal) in std::mem::take(&mut self.local.sync) {
+            let Some(owner) = legacy_owner(&scope) else {
+                self.local.sync.insert(scope, journal);
+                continue;
+            };
+            for key in ["links", "pending"] {
+                if let Some(items) = journal
+                    .get_mut(key)
+                    .and_then(serde_json::Value::as_object_mut)
+                {
+                    items.retain(|id, _| moved.contains(id));
+                }
+            }
+            self.profiles
+                .entry(owner)
+                .or_default()
+                .sync
+                .insert(scope, journal);
+        }
+    }
+}
+
 /// Locally saved annotations, including editions whose book is no longer on disk.
 #[derive(Default)]
 pub struct LibraryNotes {
@@ -188,6 +267,7 @@ impl LibraryNotes {
             }
             let state = LocalState {
                 path: path.with_extension("json"),
+                note_owner: None,
                 baseline: Default::default(),
             };
             let Some(id) = path.file_stem().and_then(|v| v.to_str()) else {
@@ -196,11 +276,17 @@ impl LibraryNotes {
             if id.len() != 64 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
                 continue;
             }
-            match state.notes() {
-                Ok(notes) if !notes.is_empty() => {
-                    library.editions.insert(id.to_owned(), notes);
+            match state.note_file() {
+                Ok(file) => {
+                    if !file.local.notes.is_empty() {
+                        library.editions.insert(id.to_owned(), file.local.notes);
+                    }
+                    for (owner, book) in file.profiles {
+                        if !book.notes.is_empty() {
+                            library.editions.insert(format!("{id}.{owner}"), book.notes);
+                        }
+                    }
                 }
-                Ok(_) => (),
                 Err(_) => library.unreadable += 1,
             }
         }
@@ -243,6 +329,16 @@ impl LocalState {
         tmp.persist(path)?;
         Ok(())
     }
+    pub fn with_note_owner(mut self, account: &str, file: u64) -> Self {
+        self.note_owner = Some(format!("{account}-{file}"));
+        self
+    }
+    pub fn note_edition_id(&self) -> String {
+        match &self.note_owner {
+            Some(owner) => format!("{}.{owner}", self.edition_id()),
+            None => self.edition_id().to_owned(),
+        }
+    }
     fn note_path(&self) -> PathBuf {
         self.path.with_extension("notes")
     }
@@ -257,7 +353,10 @@ impl LocalState {
                 }
                 match serde_json::from_reader(f)? {
                     Stored::Legacy(notes) => NoteFile {
-                        notes,
+                        local: Notebook {
+                            notes,
+                            ..Default::default()
+                        },
                         ..Default::default()
                     },
                     Stored::Current(file) => file,
@@ -266,18 +365,25 @@ impl LocalState {
             Err(e) if e.kind() == io::ErrorKind::NotFound => NoteFile::default(),
             Err(e) => return Err(e),
         };
-        for note in &mut file.notes {
+        for note in &mut file.local.notes {
             if note.id.is_empty() {
                 note.id = format!("legacy-{}-{}", note.block, note.byte);
             }
         }
+        if !file.local.sync.is_empty() {
+            file.partition_legacy();
+        }
         Ok(file)
     }
+    fn selected_notebook(&self) -> io::Result<Notebook> {
+        let mut file = self.note_file()?;
+        Ok(std::mem::take(file.notebook(self.note_owner.as_deref())))
+    }
     pub fn notes(&self) -> io::Result<Vec<Note>> {
-        Ok(self.note_file()?.notes)
+        Ok(self.selected_notebook()?.notes)
     }
     pub fn annotation_state(&self, scope: &str) -> io::Result<(Vec<Note>, serde_json::Value)> {
-        let mut file = self.note_file()?;
+        let mut file = self.selected_notebook()?;
         Ok((file.notes, file.sync.remove(scope).unwrap_or_default()))
     }
     /// Serializes sync workers across processes without holding the editor's notes lock.
@@ -390,7 +496,7 @@ impl LocalState {
             Ok(file.notes.clone())
         })
     }
-    fn update_file<T>(&self, update: impl FnOnce(&mut NoteFile) -> io::Result<T>) -> io::Result<T> {
+    fn update_file<T>(&self, update: impl FnOnce(&mut Notebook) -> io::Result<T>) -> io::Result<T> {
         let path = self.note_path();
         let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
         fs::create_dir_all(dir)?;
@@ -401,12 +507,13 @@ impl LocalState {
             .open(path.with_extension("notes.lock"))?;
         lock.lock()?;
         let mut file = self.note_file()?;
-        let result = update(&mut file)?;
-        file.notes.sort_by_key(Note::anchor);
+        let notebook = file.notebook(self.note_owner.as_deref());
+        let result = update(notebook)?;
+        notebook.notes.sort_by_key(Note::anchor);
         let mut tmp = NamedTempFile::new_in(dir)?;
         // Keep the original on-disk shape until this book actually uses synchronization.
-        if file.sync.is_empty() {
-            serde_json::to_writer(tmp.as_file_mut(), &file.notes)?;
+        if file.local.sync.is_empty() && file.profiles.is_empty() {
+            serde_json::to_writer(tmp.as_file_mut(), &file.local.notes)?;
         } else {
             serde_json::to_writer(tmp.as_file_mut(), &file)?;
         }
@@ -424,6 +531,54 @@ fn now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn migration_keeps_proven_links_and_quarantines_ambiguous_deletions() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let book = dir.path().join("edition.epub");
+        fs::write(&book, "book")?;
+        let open = || LocalState::in_directory(&book, dir.path(), None);
+        let local = open()?;
+        let legacy = serde_json::json!({
+            "notes": [
+                {"block":0,"byte":0,"id":"linked","body":"mine"},
+                {"block":0,"byte":1,"id":"draft","body":"unconfirmed"},
+                {"block":0,"byte":2,"id":"shared","body":"two owners"},
+                {"block":0,"byte":3,"id":"plain","body":"local"}
+            ],
+            "sync": {
+                "alpha-1-9":{"links":{"linked":{},"shared":{},"missing":{}},"pending":{"draft":{}}},
+                "beta-1-9":{"links":{"shared":{}}}
+            }
+        });
+        fs::write(local.note_path(), legacy.to_string())?;
+        let alpha = open()?.with_note_owner("alpha", 9);
+        let beta = open()?.with_note_owner("beta", 9);
+        let (notes, json) = alpha.annotation_state("alpha-1-9")?;
+        assert_eq!(notes.len(), 2);
+        assert_eq!(json["links"], serde_json::json!({"linked":{}}));
+        assert_eq!(json["pending"], serde_json::json!({"draft":{}}));
+        assert_eq!(local.notes()?.len(), 2);
+        assert!(beta.notes()?.is_empty());
+        assert_eq!(
+            beta.annotation_state("beta-1-9")?.1["links"],
+            serde_json::json!({})
+        );
+        assert!(open()?.with_note_owner("alpha", 10).notes()?.is_empty());
+        beta.edit_note(Anchor::default(), "independent".into())?;
+        alpha.delete_note("linked")?;
+        // After migration a missing local note really is a deletion in A's own notebook.
+        let (notes2, json2) = open()?
+            .with_note_owner("alpha", 9)
+            .annotation_state("alpha-1-9")?;
+        assert_eq!(notes2[0].id, "draft");
+        assert_eq!(json, json2);
+        assert_eq!(beta.notes()?[0].body, "independent");
+        let library = LibraryNotes::in_directory(dir.path())?;
+        assert_eq!(library.editions[&alpha.note_edition_id()].len(), 1);
+        assert_eq!(library.editions[&beta.note_edition_id()].len(), 1);
+        assert_eq!(library.editions[local.edition_id()].len(), 2);
+        Ok(())
+    }
     #[test]
     fn library_reports_corrupt_editions_and_keeps_readable_legacy_notes() -> io::Result<()> {
         let d = tempfile::tempdir()?;
@@ -450,6 +605,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = LocalState {
             path: dir.path().join("reading.json"),
+            note_owner: None,
             baseline: Default::default(),
         };
         let range = TextRange::new(Anchor { block: 2, byte: 7 }, Anchor { block: 3, byte: 10 });
@@ -504,6 +660,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = LocalState {
             path: dir.path().join("reading.json"),
+            note_owner: None,
             baseline: Default::default(),
         };
         fs::write(

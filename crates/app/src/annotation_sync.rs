@@ -29,6 +29,19 @@ impl Context {
         format!("{}-{}-{}", self.account, self.book, self.file)
     }
 }
+/// Use the same notebook in the connected reader, offline downloads and library search.
+/// An unrelated local copy retains its private, content-addressed notes.
+pub fn store_for(path: &Path, context: Option<&Context>) -> std::io::Result<LocalState> {
+    let store = LocalState::for_file(path)?;
+    if let Some(context) = context {
+        return Ok(store.with_note_owner(&context.account, context.file));
+    }
+    if let Some(copy) = crate::offline::Copy::open(path)? {
+        let (account, file) = copy.note_owner();
+        return Ok(store.with_note_owner(account, file));
+    }
+    Ok(store)
+}
 impl Remote for Context {
     fn list(&self) -> botui_bookorbit::Result<Vec<Annotation>> {
         self.session
@@ -120,7 +133,7 @@ impl Live {
             return false;
         }
         self.next = Instant::now() + Duration::from_secs(2);
-        let notes = LocalState::for_file(&self.path).and_then(|s| s.notes());
+        let notes = store_for(&self.path, Some(&self.context)).and_then(|s| s.notes());
         match notes {
             Ok(notes) if notes != self.observed || Instant::now() >= self.remote_at => {
                 self.observed = notes;
@@ -139,7 +152,7 @@ impl Live {
         let path = self.path.clone();
         self.job = Some(thread::spawn(move || {
             let result = (|| -> botui_bookorbit::Result<engine::Report> {
-                let store = LocalState::for_file(&path)?;
+                let store = store_for(&path, Some(&context))?;
                 engine::sync(
                     &store,
                     &context.scope(),
@@ -175,7 +188,7 @@ impl Live {
         if self.job.is_some() {
             self.collect();
         }
-        if LocalState::for_file(&self.path)
+        if store_for(&self.path, Some(&self.context))
             .and_then(|s| s.notes())
             .is_ok_and(|n| n != self.observed)
         {

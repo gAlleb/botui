@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Keep BookOrbit notes, highlights and deletions separate for each account and edition, including downloaded copies. Older notes without an unambiguous owner stay local.
+
 ## 0.1.35 — 2026-12-11
 
 - Search PDFs with large text layers, such as illustrated dictionaries of over a thousand pages. Results appear from the plain text of each page; a match's exact position is read when its page is shown, so the match count can drop slightly at that moment.

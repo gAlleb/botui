@@ -81,6 +81,7 @@ impl From<&Saved> for ReadingPoint {
 
 pub struct LocalState {
     path: PathBuf,
+    note_owner: Option<String>,
     // The snapshot last observed by this reader, including the initially empty state.
     baseline: std::cell::Cell<Option<ReadingPoint>>,
 }
@@ -209,6 +210,7 @@ impl LocalState {
         };
         Ok(Self {
             path: dir.join(format!("{key}.json")),
+            note_owner: None,
             baseline: Default::default(),
         })
     }
@@ -388,6 +390,7 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let window = || LocalState {
             path: directory.path().join("same-book.json"),
+            note_owner: None,
             baseline: Default::default(),
         };
         let a = window();
@@ -430,6 +433,7 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let state = LocalState {
             path: directory.path().join("edition.json"),
+            note_owner: None,
             baseline: Default::default(),
         };
         fs::write(
