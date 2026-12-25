@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Allow Sixel mouse scrolling to continue through a full screen of space between pages.
 - Show the same progress in reading statistics and the page frame, including the scroll position within a PDF, DjVu or comic page.
 - Match and copy spaces at Markdown soft breaks and table cell boundaries without joining unrelated words.
 - Make paragraph jumps in long Markdown files use a precomputed index in both views.

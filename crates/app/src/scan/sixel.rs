@@ -98,7 +98,9 @@ impl Cache {
         self.lanes.iter().any(|l| l.job.is_some())
     }
     pub fn settled(&self) -> bool {
-        self.complete && self.has_frame() && !self.busy()
+        // A viewport filled by the inter-page gap or a page error is complete
+        // without any encoded image. The wheel must still be able to leave it.
+        self.complete && !self.busy()
     }
     pub fn set_paper(&mut self, paper: Option<[u8; 3]>) {
         self.paper = paper;
@@ -216,6 +218,24 @@ mod tests {
     use super::*;
     use ratatui::{Terminal, backend::TestBackend};
     use ratatui_image::picker::ProtocolType;
+
+    #[test]
+    fn a_gap_without_rasters_allows_the_next_wheel_step() {
+        let mut cache = Cache::new();
+        let mut term = Terminal::new(TestBackend::new(72, 20)).unwrap();
+        assert!(!cache.settled());
+        term.draw(|f| {
+            cache.begin_frame();
+            assert!(cache.finish_frame(f, f.area()));
+            assert!(!cache.has_frame());
+            assert!(cache.settled());
+            cache.begin_frame();
+            cache.pending();
+            assert!(!cache.finish_frame(f, f.area()));
+            assert!(!cache.settled());
+        })
+        .unwrap();
+    }
 
     #[test]
     fn fast_gestures_keep_their_distance_without_a_single_large_jump() {
