@@ -94,7 +94,7 @@ pub(super) fn run(
             let range = reader
                 .study
                 .selection
-                .or_else(|| reader.doc.word_at(at))
+                .or_else(|| reader.pager.word_at(&reader.doc, at))
                 .ok_or_else(|| io::Error::other("Select a word or passage first"))?;
             let quote = reader.pager.text_range(&reader.doc, range);
             let purpose = if command == Command::Translate {

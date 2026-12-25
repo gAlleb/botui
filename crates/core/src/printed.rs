@@ -20,7 +20,7 @@ pub(super) fn printed_lines(blocks: &[Block]) -> Vec<bool> {
     found
 }
 
-fn split_word(left: &str, right: &str) -> bool {
+pub(super) fn split_word(left: &str, right: &str) -> bool {
     left.strip_suffix('-')
         .and_then(|s| s.chars().last())
         .is_some_and(char::is_alphabetic)
@@ -100,22 +100,33 @@ pub(super) fn join(blocks: &[Block]) -> (String, Vec<usize>) {
     (text, offsets)
 }
 
-pub(super) fn end(blocks: &[Block], printed: &[bool], start: usize) -> usize {
-    let mut end = start;
-    while end + 1 < printed.len()
-        && printed[end]
-        && printed[end + 1]
-        && continues(&blocks[end], &blocks[end + 1])
-    {
-        end += 1;
-    }
-    end
+pub(super) fn source_range(
+    start: usize,
+    offsets: &[usize],
+    bytes: std::ops::Range<usize>,
+) -> super::TextRange {
+    let first = offsets
+        .partition_point(|&offset| offset <= bytes.start)
+        .saturating_sub(1);
+    let last = offsets
+        .partition_point(|&offset| offset < bytes.end)
+        .saturating_sub(1);
+    super::TextRange::new(
+        Anchor {
+            block: start + first,
+            byte: bytes.start - offsets[first],
+        },
+        Anchor {
+            block: start + last,
+            byte: bytes.end - offsets[last],
+        },
+    )
 }
 
 /// Apply inline faces after wrapping, keeping every segment's original source address.
 /// The usual unstyled novel does no additional work here.
 pub(super) fn faces(lines: &mut [PageLine], doc: &super::Document, start: usize, end: usize) {
-    if doc.inline.is_empty() || doc.inline.range(start..=end).next().is_none() {
+    if start == end && !doc.inline.contains_key(&start) {
         return;
     }
     use super::publisher::{Face, TextSpan};

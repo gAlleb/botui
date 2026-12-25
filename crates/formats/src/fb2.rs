@@ -410,6 +410,65 @@ fn faces(node: Node<'_, '_>, block: usize) -> Vec<botui_core::publisher::TextSpa
 #[cfg(test)]
 mod tests {
     #[test]
+    fn repaired_words_keep_both_halves_selectable_with_and_without_inline_styles() {
+        use botui_core::{Anchor, LayoutMode, Pager, TextRange};
+        for prefix in ["guar", "<emphasis>guar</emphasis>"] {
+            let pair = format!(
+                "<p>A pretty long sentence with {prefix}-</p><p>anteed word in the next line.</p>"
+            );
+            let book = format!(
+                "<FictionBook><body><section>{}</section></body></FictionBook>",
+                pair.repeat(8)
+            );
+            let doc = super::parse(book.as_bytes(), "").unwrap();
+            let left = Anchor {
+                block: 0,
+                byte: doc.blocks[0].text.find("guar").unwrap(),
+            };
+            let right = Anchor { block: 1, byte: 0 };
+            let range = TextRange::new(
+                left,
+                Anchor {
+                    byte: "anteed".len(),
+                    ..right
+                },
+            );
+            let mut pager = Pager::new(&doc, 80, 30, LayoutMode::Single);
+            for width in [80, 16, 36] {
+                pager.relayout(&doc, width, 30, LayoutMode::Single);
+                let index = pager.search_index(&doc);
+                let hit = &index.matches("guaranteed")[0];
+                assert_eq!(hit.anchor, left);
+                assert_eq!(pager.word_at(&doc, left), Some(range));
+                assert_eq!(pager.word_at(&doc, right), Some(range));
+                assert_eq!(pager.clipboard_text(&doc, range), "guaranteed");
+                assert_eq!(pager.text_range(&doc, range), "guaranteed");
+                let visual = pager
+                    .lines(0)
+                    .iter()
+                    .filter_map(|line| index.visible_range(hit, line).map(|r| &line.text[r]))
+                    .collect::<String>();
+                assert_eq!(visual, "guaranteed");
+                let cells = pager
+                    .lines(0)
+                    .iter()
+                    .flat_map(|line| line.text_cells(&doc))
+                    .filter(|cell| range.intersects(cell.source))
+                    .map(|cell| doc.text_range(cell.source))
+                    .collect::<String>();
+                assert_eq!(cells, "guaranteed");
+            }
+            let literal = Pager::with_reflow(&doc, 80, 30, LayoutMode::Single, false);
+            assert!(literal.search_index(&doc).matches("guaranteed").is_empty());
+            assert_eq!(literal.clipboard_text(&doc, range), "guar-\n\nanteed");
+            assert_eq!(
+                literal.text_range(&doc, literal.word_at(&doc, right).unwrap()),
+                "anteed"
+            );
+        }
+    }
+
+    #[test]
     fn wrapped_table_cells_keep_their_own_selection_and_search_addresses() {
         use botui_core::{LayoutMode, Pager};
         let doc = super::parse(b"<FictionBook><body><section><table><tr><td>Berlin Alexanderplatz</td><td/><td>Germany</td></tr></table></section></body></FictionBook>", "").unwrap();

@@ -1,5 +1,5 @@
 //! Selection addresses source text, never wrapped rows or terminal columns.
-use crate::{Anchor, Document, PageLine, Pager};
+use crate::{Anchor, Document, PageLine, Pager, printed};
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -50,10 +50,10 @@ impl Pager {
     fn selected_text(&self, doc: &Document, range: TextRange, clipboard: bool) -> String {
         let blocks = range.start.block..range.end.block.saturating_add(1).min(doc.blocks.len());
         let visible = self.visible_ranges(doc, blocks.clone());
-        if visible.is_empty() {
+        if visible.is_empty() && !blocks.clone().skip(1).any(|i| self.book.joins_left(doc, i)) {
             return doc.selected_text(range, clipboard);
         }
-        let mut parts = Vec::new();
+        let mut output = String::new();
         for block in blocks {
             let mut part = String::new();
             let full = 0..doc.blocks[block].text.len();
@@ -70,11 +70,53 @@ impl Pager {
                     part.push_str(&doc.selected_text(TextRange::new(start, end), clipboard));
                 }
             }
-            if !part.is_empty() {
-                parts.push(part);
+            if part.is_empty() {
+                continue;
             }
+            if !output.is_empty() {
+                if self.book.joins_left(doc, block) {
+                    if printed::split_word(&doc.blocks[block - 1].text, &doc.blocks[block].text) {
+                        output.pop();
+                    } else {
+                        output.push(' ');
+                    }
+                } else {
+                    output.push_str("\n\n");
+                }
+            }
+            output.push_str(&part);
         }
-        parts.join("\n\n")
+        output
+    }
+
+    /// Word boundaries follow repaired print lines while the returned
+    /// anchors still address the two original source blocks.
+    pub fn word_at(&self, doc: &Document, at: Anchor) -> Option<TextRange> {
+        let split = |i| {
+            self.book.joins_left(doc, i)
+                && printed::split_word(&doc.blocks[i - 1].text, &doc.blocks[i].text)
+        };
+        let mut start = at.block;
+        let mut end = at.block;
+        while split(start) {
+            start -= 1;
+        }
+        while end < doc.blocks.len() && split(end + 1) {
+            end += 1;
+        }
+        if start == end {
+            return doc.word_at(at);
+        }
+        let (text, offsets) = printed::join(&doc.blocks[start..=end]);
+        let position = offsets[at.block - start] + at.byte;
+        let (byte, word) = text
+            .split_word_bound_indices()
+            .find(|(i, w)| *i + w.len() > position)?;
+        Some(printed::source_range(
+            start,
+            &offsets,
+            byte..byte + word.len(),
+        ))
     }
 
     /// Follow an off-screen text cursor without making every cursor row a new page.

@@ -126,7 +126,7 @@ impl Pager {
         let mut rows = vec![];
         let mut start = 0;
         while start < doc.blocks.len() {
-            let end = printed::end(&doc.blocks, &self.book.printed, start);
+            let end = self.book.paragraph_end(doc, start);
             let (text, offsets, source_bytes) = if let Some(ranges) = visible.get(&start) {
                 let mut text = String::new();
                 let mut mapping = Vec::new();
@@ -158,7 +158,7 @@ pub struct SearchMatch {
     pub anchor: Anchor,
     paragraph: usize,
     bytes: Range<usize>,
-    source_end: usize,
+    source_end: Anchor,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -216,12 +216,9 @@ impl SearchIndex {
                     break;
                 };
                 let start = first.start;
-                let part = p.offsets.partition_point(|n| *n <= start).saturating_sub(1);
-                let mut anchor = Anchor {
-                    block: p.start + part,
-                    byte: start - p.offsets[part],
-                };
-                let mut source_end = anchor.byte + last.end - start;
+                let source = printed::source_range(p.start, &p.offsets, start..last.end);
+                let mut anchor = source.start;
+                let mut source_end = source.end;
                 if let Some(mapping) = &p.source_bytes {
                     let first = mapping.partition_point(|(r, _)| r.end <= start);
                     let end = mapping.partition_point(|(r, _)| r.start < last.end);
@@ -236,7 +233,7 @@ impl SearchIndex {
                         } else {
                             0
                         };
-                    source_end = raw_b.end
+                    source_end.byte = raw_b.end
                         - if display_b.len() == raw_b.len() {
                             display_b.end.saturating_sub(last.end)
                         } else {
@@ -321,9 +318,21 @@ impl SearchIndex {
         if !line.spans.is_empty() {
             // A phrase can cross visual spaces without source bytes, e.g.
             // a Markdown soft break, table padding or justified prose.
-            return line
-                .source_ranges(hit.anchor.block, hit.anchor.byte..hit.source_end)
-                .reduce(|first, last| first.start..last.end);
+            return (hit.anchor.block..=hit.source_end.block)
+                .flat_map(|block| {
+                    let start = if block == hit.anchor.block {
+                        hit.anchor.byte
+                    } else {
+                        0
+                    };
+                    let end = if block == hit.source_end.block {
+                        hit.source_end.byte
+                    } else {
+                        usize::MAX
+                    };
+                    line.source_ranges(block, start..end)
+                })
+                .reduce(|first, last| first.start.min(last.start)..first.end.max(last.end));
         }
         let part = line.start.block.checked_sub(p.start)?;
         let from = p.offsets.get(part)?.checked_add(line.start.byte)?;
@@ -466,5 +475,10 @@ mod tests {
             }
         );
         assert!(index(false).find("похожа").is_empty());
+        let mut doc = doc;
+        doc.fixed_breaks.insert(1);
+        let pager = Pager::with_reflow(&doc, 100, 30, LayoutMode::Single, true);
+        let first = &pager.search_index(&doc).matches("похожа")[0];
+        assert_eq!(first.anchor.block, 2);
     }
 }

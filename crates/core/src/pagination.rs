@@ -142,6 +142,26 @@ impl BookLayout {
         }
     }
 
+    pub(super) fn joins_left(&self, doc: &Document, block: usize) -> bool {
+        block > 0
+            && self.printed.get(block) == Some(&true)
+            && self.printed[block - 1]
+            && printed::continues(&doc.blocks[block - 1], &doc.blocks[block])
+            && !self.images.contains_key(&block)
+            && !doc.fixed_breaks.contains(&block)
+            && !doc.chapter_starts.contains(&block)
+            && !doc.tables.contains_key(&block)
+            && !doc.styled.contains_key(&block)
+    }
+
+    pub(super) fn paragraph_end(&self, doc: &Document, start: usize) -> usize {
+        let mut end = start;
+        while self.joins_left(doc, end + 1) {
+            end += 1;
+        }
+        end
+    }
+
     // Ranges start and end at chapter boundaries, so printed paragraphs and tables stay intact.
     fn append(
         &self,
@@ -215,16 +235,7 @@ impl BookLayout {
                 start = end;
                 continue;
             }
-            let end = printed::end(&doc.blocks, printed, start);
-            let end = (start + 1..=end)
-                .find(|i| {
-                    images.contains_key(i)
-                        || doc.fixed_breaks.contains(i)
-                        || doc.chapter_starts.contains(i)
-                        || doc.tables.contains_key(i)
-                        || doc.styled.contains_key(i)
-                })
-                .map_or(end, |i| i - 1);
+            let end = self.paragraph_end(doc, start);
             let block = &doc.blocks[end];
             let before = lines.len();
             printed::wrap(

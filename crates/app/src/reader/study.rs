@@ -191,7 +191,7 @@ impl Study {
                     MouseEventKind::Down(MouseButton::Right) => {
                         let hit = self.hit(p, false)?;
                         if !self.selection.is_some_and(|r| r.contains(hit.start)) {
-                            self.selection = doc.word_at(hit.start);
+                            self.selection = pager.word_at(doc, hit.start);
                             self.cursor = Some(hit.start);
                             self.visual = None;
                         }
@@ -225,7 +225,7 @@ impl Study {
                         self.clicks = Some((Instant::now(), p, clicks, hit));
                         self.cursor = Some(hit.start);
                         let range = match clicks {
-                            2 => doc.word_at(hit.start),
+                            2 => pager.word_at(doc, hit.start),
                             3 => doc.paragraph_at(hit.start),
                             _ => None,
                         };
@@ -501,17 +501,16 @@ impl Study {
                             let range = if big {
                                 crate::vim::document::big_word_at(doc, to, m == M::AroundBigWord)
                             } else {
-                                doc.word_at(to)
+                                pager.word_at(doc, to)
                             };
                             if let Some(mut r) = range {
                                 if m == M::AroundWord {
-                                    let text = &doc.blocks[to.block].text;
-                                    let tail = &text[r.end.byte..];
+                                    let tail = &doc.blocks[r.end.block].text[r.end.byte..];
                                     let spaces = tail.len() - tail.trim_start().len();
                                     if spaces > 0 {
                                         r.end.byte += spaces;
                                     } else {
-                                        let head = &text[..r.start.byte];
+                                        let head = &doc.blocks[r.start.block].text[..r.start.byte];
                                         r.start.byte = head.trim_end().len();
                                     }
                                 }
