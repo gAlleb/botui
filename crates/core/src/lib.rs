@@ -1152,6 +1152,12 @@ impl Pager {
 
     pub fn next(&mut self) {
         self.finish_resize();
+        if let Some(first) = self.next_start() {
+            self.move_to(first);
+        }
+    }
+
+    fn next_start(&self) -> Option<usize> {
         // Drag selection can scroll a paged view by a single row. A later
         // page turn still advances to the next regular chapter view.
         let start = if self.layout.scrolling || self.exact_view {
@@ -1160,9 +1166,16 @@ impl Pager {
             self.regular_first(self.first)
         };
         let first = self.view_at(start).end();
-        if first > self.first && first < self.lines.len() {
-            self.move_to(first);
+        (first > self.first && first < self.lines.len()).then_some(first)
+    }
+
+    /// The same rows as the next page turn, without joining a layout worker
+    /// or touching the live reading position.
+    pub fn next_viewport(&self) -> Option<Viewport<'_>> {
+        if self.pending.is_some() {
+            return None;
         }
+        self.next_start().map(|first| self.view_at(first))
     }
 
     /// When a Keep first word page overlaps the page we return to, report the

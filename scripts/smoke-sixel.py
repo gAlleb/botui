@@ -93,6 +93,24 @@ def check(binary, comic):
             print('PASS Sixel', 'comic background' if comic else 'PDF preview', 'and complete popup restoration', flush=True)
 
 
+def check_formula_turn(binary):
+    with tempfile.TemporaryDirectory(prefix='botui-formula-turn-') as name:
+        root = Path(name)
+        (root / 'botui').mkdir()
+        (root / 'botui/config.toml').write_text(
+            'zen=true\nzen_progress=false\nreading_layout="single"\nparagraph_spacing=1\n')
+        book = root / 'Next.md'
+        book.write_text('Opening paragraph.\n\n' * 24 + 'XYZXYZXYZ\n\n$$\n\\frac{71}{293}\n$$\n')
+        with sixel_terminal(binary, book, root) as (collect, send):
+            start = collect()
+            assert b'Opening' in start and b'XYZXYZXYZ' not in start and not SIXEL.search(start)
+            turn = send(b'\x1b[C', image=True)
+            frames = turn.split(b'\x1b[?2026l')
+            first = next(frame for frame in frames if b'XYZXYZXYZ' in frame)
+            assert RASTERS.search(first), 'Formula missing from the first frame after a page turn'
+            print('PASS next formula ready when the new page first appears', flush=True)
+
+
 def check_formula(binary, kind):
     with tempfile.TemporaryDirectory(prefix='botui-formula-') as temp:
         root = Path(temp)
@@ -194,6 +212,7 @@ if __name__ == '__main__':
     binary=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else ROOT/'target/debug/botui'
     for comic in (False, True): check(binary,comic)
     for kind in ('epub', 'epub-tex', 'md'): check_formula(binary, kind)
+    check_formula_turn(binary)
     check_formula_settings(binary)
     check_delayed_graphics_reply(binary)
     check_delayed_graphics_reply(binary, resize=True)

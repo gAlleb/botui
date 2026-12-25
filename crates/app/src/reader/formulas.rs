@@ -32,6 +32,67 @@ struct Placement<'a> {
     total: u16,
 }
 
+// Keep cache space for every visible picture plus a small lookahead. Both
+// paths must use the exact same geometry and paint key, including on resize.
+const LOOKAHEAD: usize = 2;
+
+#[derive(Clone, Copy)]
+struct Raster {
+    cell: Size,
+    ink: [u8; 3],
+    paper: Option<[u8; 3]>,
+}
+
+impl Raster {
+    fn new(picker: &ratatui_image::picker::Picker, theme: Theme) -> Self {
+        let size = picker.font_size();
+        let cell = Size::new(size.width, size.height);
+        let (paper, default_ink) = crate::settings::scan_colors(theme);
+        let transparent =
+            picker.protocol_type() == ProtocolType::Kitty && !crate::settings::opaque();
+        let paper = (!transparent).then_some(paper);
+        let ink = match theme.formula() {
+            ratatui::style::Color::Rgb(r, g, b) => [r, g, b],
+            _ => default_ink,
+        };
+        Self { cell, ink, paper }
+    }
+
+    fn request(
+        self,
+        cache: &mut Covers,
+        formula: &Arc<DisplayFormula>,
+        width: u16,
+        total: u16,
+        speculative: bool,
+    ) -> Option<u64> {
+        let Self { cell, ink, paper } = self;
+        let w = u32::from(width) * u32::from(cell.width);
+        let h = u32::from(total) * u32::from(cell.height);
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let mut key = DefaultHasher::new();
+        (
+            formula.range.start.block,
+            formula.range.start.byte,
+            w,
+            h,
+            cell.width,
+            cell.height,
+            ink,
+            paper,
+        )
+            .hash(&mut key);
+        let id = key.finish();
+        let source = formula.clone();
+        cache.request_picture(id, speculative, move || {
+            Ok(render(&source, w, h, cell, ink, paper))
+        });
+        Some(id)
+    }
+}
+
 struct Marked {
     selection: Option<TextRange>,
     cursor: Option<botui_core::Anchor>,
@@ -66,6 +127,49 @@ impl Formulas {
 
     pub fn busy(&self) -> bool {
         self.waiting_for_graphics || self.cache.as_ref().is_some_and(Covers::busy)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn prefetch(
+        &mut self,
+        doc: &Document,
+        pager: &botui_core::Pager,
+        text: Rect,
+        theme: Theme,
+        mode: MathRendering,
+        study: &Study,
+        search: &Search,
+    ) {
+        if !self.has_display || self.busy() || mode == MathRendering::Text || study.normal {
+            return;
+        }
+        let Some(view) = pager.next_viewport() else {
+            return;
+        };
+        let requests = visible_formulas(doc, &view, text, study, search, None);
+        if requests.is_empty() {
+            return;
+        }
+        let Some(picker) = graphics_if_ready() else {
+            self.waiting_for_graphics = true;
+            return;
+        };
+        if picker.protocol_type() == ProtocolType::Halfblocks {
+            return;
+        }
+        let raster = Raster::new(&picker, theme);
+        let cache = self.cache.get_or_insert_with(|| Covers::with_capacity(8));
+        // Covers admits a single speculative job when idle. Subsequent
+        // frames can fill the second slot after the first raster is ready.
+        for p in requests.into_iter().take(LOOKAHEAD) {
+            raster.request(cache, p.formula, p.area.width, p.total, true);
+            if cache.busy() {
+                break;
+            }
+        }
+        // Clear this frame's interest. After a jump or resize the normal
+        // visible pass discards obsolete queued requests.
+        cache.finish_frame();
     }
 
     pub fn map(&self, study: &mut Study) {
@@ -120,17 +224,10 @@ impl Formulas {
         if picker.protocol_type() == ProtocolType::Halfblocks {
             return;
         }
-        let cell = picker.font_size();
-        let (paper, default_ink) = crate::settings::scan_colors(theme);
-        let transparent =
-            picker.protocol_type() == ProtocolType::Kitty && !crate::settings::opaque();
-        let paper = (!transparent).then_some(paper);
-        let ink = match theme.formula() {
-            ratatui::style::Color::Rgb(r, g, b) => [r, g, b],
-            _ => default_ink,
-        };
+        let raster = Raster::new(&picker, theme);
+        let cell = raster.cell;
         let cache = self.cache.get_or_insert_with(|| Covers::with_capacity(8));
-        cache.fit_visible(requests.len());
+        cache.fit_visible(requests.len() + LOOKAHEAD);
         let mut marked_visible = Vec::new();
         for Placement {
             formula,
@@ -139,35 +236,9 @@ impl Formulas {
             total,
         } in requests
         {
-            let w = u32::from(area.width) * u32::from(cell.width);
-            let h = u32::from(total) * u32::from(cell.height);
-            if w == 0 || h == 0 {
+            let Some(id) = raster.request(cache, formula, area.width, total, false) else {
                 continue;
-            }
-            let mut key = DefaultHasher::new();
-            (
-                formula.range.start.block,
-                formula.range.start.byte,
-                w,
-                h,
-                cell.width,
-                cell.height,
-                ink,
-                paper,
-            )
-                .hash(&mut key);
-            let id = key.finish();
-            let source = formula.clone();
-            cache.request_picture(id, false, move || {
-                Ok(render(
-                    &source,
-                    w,
-                    h,
-                    Size::new(cell.width, cell.height),
-                    ink,
-                    paper,
-                ))
-            });
+            };
             let Some(picture) = cache.image(id) else {
                 continue;
             };

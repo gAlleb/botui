@@ -1904,6 +1904,18 @@ pub fn read_server(
             if reader.search.refresh_highlight(&reader.pager, &reader.doc) {
                 continue;
             }
+            // Speculative rendering must never hold up the first frame or a layout worker.
+            if reader.palette.is_none() && reader.mode != LayoutMode::Scroll {
+                reader.formulas.prefetch(
+                    &reader.doc,
+                    &reader.pager,
+                    reader.text_rect,
+                    reader.theme,
+                    reader.math_rendering,
+                    &reader.study,
+                    &reader.search,
+                );
+            }
             if can_sync && let Some(sync) = live.as_deref_mut() {
                 let anchor = reader.saved_position().anchor;
                 if observed != (anchor, reader.finished) {

@@ -845,3 +845,30 @@ fn page_turn_after_selection_drag_resumes_regular_pages_in_both_directions() {
         assert_eq!(pager.complete_view().bounds, regular[0]);
     }
 }
+
+#[test]
+fn preview_is_a_non_mutating_page_turn_even_after_dragging_and_resize() {
+    let doc = short_document(true);
+    for mode in [LayoutMode::Single, LayoutMode::Spread, LayoutMode::Scroll] {
+        let mut pager = Pager::new(&doc, 86, 4, mode);
+        pager.scroll(1);
+        for width in [86, 50] {
+            pager.reconfigure(&doc, width, 4, mode, 2, pager.reflow_options());
+            loop {
+                let current = pager.complete_view().bounds;
+                let anchor = pager.anchor();
+                let next = pager.next_viewport().map(|v| v.bounds);
+                assert_eq!(current, pager.complete_view().bounds);
+                assert_eq!(anchor, pager.anchor());
+                pager.next();
+                if let Some(bounds) = next {
+                    assert_eq!(bounds, pager.complete_view().bounds);
+                } else {
+                    assert_eq!(current, pager.complete_view().bounds);
+                    break;
+                }
+            }
+            pager.seek_chapter(Anchor::default());
+        }
+    }
+}
