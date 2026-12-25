@@ -17,6 +17,19 @@ pub(super) fn run(
     command: Command,
 ) -> io::Result<()> {
     let store = || store.ok_or_else(|| io::Error::other("Local storage is unavailable"));
+    if matches!(
+        command,
+        Command::ContextMenu(_)
+            | Command::Copy
+            | Command::Comment
+            | Command::Highlight
+            | Command::Peek
+            | Command::List
+            | Command::Lookup
+            | Command::Translate
+    ) {
+        reader.pager.finish_resize();
+    }
     match command {
         Command::ContextMenu(at) => {
             use crate::text_menu::Action as M;
@@ -28,7 +41,7 @@ pub(super) fn run(
                     .study
                     .range(&reader.doc, reader.pager.anchor())
                     .ok_or_else(|| io::Error::other("Select some text first"))?;
-                let query = reader.doc.text_range(range);
+                let query = reader.pager.text_range(&reader.doc, range);
                 reader.apply(super::Action::Navigate(super::navigation::Kind::Search));
                 if let Some(nav) = reader.nav.as_mut() {
                     nav.paste(&query);
@@ -54,10 +67,9 @@ pub(super) fn run(
                 .study
                 .range(&reader.doc, reader.pager.anchor())
                 .ok_or_else(|| io::Error::other("Select some text first"))?;
-            reader
-                .study
-                .toolbar
-                .notify(super::clipboard::copy(&reader.doc.clipboard_text(range))?);
+            reader.study.toolbar.notify(super::clipboard::copy(
+                &reader.pager.clipboard_text(&reader.doc, range),
+            )?);
             reader.study.message = None;
             reader.study.copied();
         }
@@ -84,7 +96,7 @@ pub(super) fn run(
                 .selection
                 .or_else(|| reader.doc.word_at(at))
                 .ok_or_else(|| io::Error::other("Select a word or passage first"))?;
-            let quote = reader.doc.text_range(range);
+            let quote = reader.pager.text_range(&reader.doc, range);
             let purpose = if command == Command::Translate {
                 crate::lookup::Purpose::Translation
             } else {
@@ -128,9 +140,10 @@ fn edit(
         .and_then(|n| n.range().or_else(|| reader.doc.paragraph_at(n.anchor())))
         .or_else(|| reader.study.range(&reader.doc, reader.pager.anchor()))
         .ok_or_else(|| io::Error::other("Select some text first"))?;
-    let quote = note
-        .filter(|n| !n.quote.is_empty())
-        .map_or_else(|| reader.doc.text_range(range), |n| n.quote.clone());
+    let quote = note.filter(|n| !n.quote.is_empty()).map_or_else(
+        || reader.pager.text_range(&reader.doc, range),
+        |n| n.quote.clone(),
+    );
     let Some(edit) = crate::annotation_editor::edit(
         term,
         |f| reader.draw(f, None),
@@ -239,7 +252,7 @@ fn list(term: &mut AppTerminal, reader: &mut Reader, store: &LocalState) -> io::
                     reader
                         .doc
                         .paragraph_at(n.anchor())
-                        .map_or_else(String::new, |r| reader.doc.text_range(r))
+                        .map_or_else(String::new, |r| reader.pager.text_range(&reader.doc, r))
                 } else {
                     n.quote.clone()
                 };
@@ -350,7 +363,9 @@ fn list(term: &mut AppTerminal, reader: &mut Reader, store: &LocalState) -> io::
                                 reader
                                     .doc
                                     .paragraph_at(note.anchor())
-                                    .map_or_else(String::new, |r| reader.doc.text_range(r))
+                                    .map_or_else(String::new, |r| {
+                                        reader.pager.text_range(&reader.doc, r)
+                                    })
                             } else {
                                 note.quote.clone()
                             };

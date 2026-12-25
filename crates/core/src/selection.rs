@@ -38,6 +38,45 @@ pub struct TextCell {
 }
 
 impl Pager {
+    /// Quote the visible passage without changing its underlying CFI range.
+    pub fn text_range(&self, doc: &Document, range: TextRange) -> String {
+        self.selected_text(doc, range, false)
+    }
+
+    pub fn clipboard_text(&self, doc: &Document, range: TextRange) -> String {
+        self.selected_text(doc, range, true)
+    }
+
+    fn selected_text(&self, doc: &Document, range: TextRange, clipboard: bool) -> String {
+        let blocks = range.start.block..range.end.block.saturating_add(1).min(doc.blocks.len());
+        let visible = self.visible_ranges(doc, blocks.clone());
+        if visible.is_empty() {
+            return doc.selected_text(range, clipboard);
+        }
+        let mut parts = Vec::new();
+        for block in blocks {
+            let mut part = String::new();
+            let full = 0..doc.blocks[block].text.len();
+            let ranges = visible
+                .get(&block)
+                .map_or(std::slice::from_ref(&full), Vec::as_slice);
+            for r in ranges {
+                let start = range.start.max(Anchor {
+                    block,
+                    byte: r.start,
+                });
+                let end = range.end.min(Anchor { block, byte: r.end });
+                if start < end {
+                    part.push_str(&doc.selected_text(TextRange::new(start, end), clipboard));
+                }
+            }
+            if !part.is_empty() {
+                parts.push(part);
+            }
+        }
+        parts.join("\n\n")
+    }
+
     /// Follow an off-screen text cursor without making every cursor row a new page.
     pub fn reveal_cursor(&mut self, at: Anchor) {
         self.finish_resize();

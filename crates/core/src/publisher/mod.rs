@@ -343,6 +343,10 @@ pub struct Chapter {
     sources: Vec<Vec<SourceText>>,
 }
 impl Chapter {
+    pub(crate) fn text_sources(&self) -> impl Iterator<Item = &SourceText> {
+        self.sources.iter().flatten()
+    }
+
     pub fn new(
         end: usize,
         html: String,

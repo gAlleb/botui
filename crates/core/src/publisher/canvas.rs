@@ -19,7 +19,20 @@ struct Paint {
 impl Paint {
     fn for_node(doc: &BaseDocument, id: NodeId) -> Self {
         let el = doc.get_node(id).and_then(|n| n.data.downcast_element());
-        let owner = el.and_then(|e| super::marker(e, "data-botui-text"));
+        // A block equation splits its parent into anonymous inline
+        // containers, which still belong to the original text node.
+        let owner = el
+            .and_then(|e| super::marker(e, "data-botui-text"))
+            .or_else(|| {
+                let node = doc.get_node(id)?;
+                if !node.is_anonymous() {
+                    return None;
+                }
+                super::marker(
+                    doc.get_node(node.parent?)?.element_data()?,
+                    "data-botui-text",
+                )
+            });
         let equation = if owner.is_some() {
             None
         } else {

@@ -1,6 +1,9 @@
 //! Search the same logical paragraphs the reader displays, even across print-line breaks.
 use super::{Anchor, Document, PageLine, Pager, printed};
-use std::{collections::HashSet, ops::Range};
+use std::{
+    collections::{BTreeMap, HashSet},
+    ops::Range,
+};
 use unicode_segmentation::UnicodeSegmentation;
 
 struct Paragraph {
@@ -12,73 +15,141 @@ struct Paragraph {
 }
 pub struct SearchIndex {
     paragraphs: Vec<Paragraph>,
-    /// CSS can hide an entire paragraph or just a span inside one.
-    visible: std::collections::BTreeMap<usize, Vec<Range<usize>>>,
 }
+
+fn merge_ranges(text: &str, ranges: &mut Vec<Range<usize>>) {
+    ranges.sort_unstable_by_key(|r| r.start);
+    ranges.dedup_by(|next, prev| {
+        if next.start <= prev.end || text[prev.end..next.start].trim().is_empty() {
+            prev.end = prev.end.max(next.end);
+            true
+        } else {
+            false
+        }
+    });
+}
+
 impl Pager {
-    pub fn search_index(&self, doc: &Document) -> SearchIndex {
-        let mut rows = vec![];
-        let mut start = 0;
-        while start < doc.blocks.len() {
-            let end = printed::end(&doc.blocks, &self.book.printed, start);
-            let (text, offsets) = printed::join(&doc.blocks[start..=end]);
-            let folded = text.to_lowercase();
-            rows.push(Paragraph {
-                start,
-                offsets,
-                text,
-                folded,
-                source_bytes: None,
-            });
-            start = end + 1;
+    /// Only partially and fully hidden blocks need a projection. Use the
+    /// active layout since a media query can change visibility on resize.
+    pub(crate) fn visible_ranges(
+        &self,
+        doc: &Document,
+        blocks: Range<usize>,
+    ) -> BTreeMap<usize, Vec<Range<usize>>> {
+        let mut visible = BTreeMap::<usize, Vec<Range<usize>>>::new();
+        if doc.markdown.is_some() {
+            return visible;
         }
-        if let Some(md) = &doc.markdown
-            && !md.show_source
-        {
-            let text = md.text.clone();
-            rows = vec![Paragraph {
-                start: 0,
-                offsets: vec![0],
-                folded: text.to_lowercase(),
-                text,
-                source_bytes: Some(md.mapping.clone()),
-            }];
-        }
-        let mut visible = std::collections::BTreeMap::<usize, Vec<Range<usize>>>::new();
-        for (&start, chapter) in &doc.styled {
+        let chapters = || {
+            doc.styled
+                .range(..blocks.end)
+                .rev()
+                .take_while(|(_, c)| c.end > blocks.start)
+        };
+        for (&start, chapter) in chapters() {
             if chapter.preserve_structure || !self.book.printed[start..chapter.end].contains(&true)
             {
-                for block in start..chapter.end {
+                for block in start.max(blocks.start)..chapter.end.min(blocks.end) {
                     visible.insert(block, Vec::new());
                 }
             }
         }
-        for span in self.lines.iter().flat_map(|line| &line.spans) {
-            if let Some(at) = span.source
-                && let Some(ranges) = visible.get_mut(&at.block)
-            {
-                ranges.push(at.byte..span.source_end);
-            }
+        if visible.is_empty() {
+            return visible;
         }
-        for (block, ranges) in &mut visible {
-            let text = &doc.blocks[*block].text;
-            ranges.sort_by_key(|r| r.start);
-            let mut merged = Vec::<Range<usize>>::new();
-            for range in ranges.drain(..) {
-                if let Some(last) = merged.last_mut()
-                    && (range.start <= last.end || text[last.end..range.start].trim().is_empty())
+        let first = self
+            .source_lines
+            .partition_point(|(at, _)| at.block < blocks.start);
+        let last = self
+            .source_lines
+            .partition_point(|(at, _)| at.block < blocks.end);
+        let mut previous = None;
+        for &(_, row) in &self.source_lines[first..last] {
+            if previous == Some(row) {
+                continue;
+            }
+            previous = Some(row);
+            for span in &self.lines[row].spans {
+                if let Some(at) = span.source
+                    && let Some(ranges) = visible.get_mut(&at.block)
                 {
-                    last.end = last.end.max(range.end);
-                } else {
-                    merged.push(range)
+                    ranges.push(at.byte..span.source_end);
                 }
             }
-            *ranges = merged;
         }
-        SearchIndex {
-            paragraphs: rows,
-            visible,
+        visible.retain(|&block, ranges| {
+            let text = &doc.blocks[block].text;
+            merge_ranges(text, ranges);
+            ranges.len() != 1 || ranges[0] != (0..text.len())
+        });
+        // A line break can suppress a space adjacent to a hidden span.
+        // Restore only the source node that contributed visible ink, never
+        // arbitrary text between two adjacent runs. This also keeps source
+        // syntax belonging to visible TeX expressions intact on copy.
+        if visible.values().any(|ranges| !ranges.is_empty()) {
+            for (_, chapter) in chapters() {
+                for node in chapter.text_sources() {
+                    let block = node.start.block;
+                    let Some(ranges) = visible.get_mut(&block) else {
+                        continue;
+                    };
+                    let i = ranges.partition_point(|r| r.end <= node.start.byte);
+                    if let Some(r) = ranges.get_mut(i).filter(|r| r.start < node.end) {
+                        r.start = r.start.min(node.start.byte);
+                        r.end = r.end.max(node.end.min(doc.blocks[block].text.len()));
+                    }
+                }
+            }
+            for (&block, ranges) in &mut visible {
+                merge_ranges(&doc.blocks[block].text, ranges);
+            }
         }
+        visible
+    }
+
+    pub fn search_index(&self, doc: &Document) -> SearchIndex {
+        if let Some(md) = &doc.markdown
+            && !md.show_source
+        {
+            return SearchIndex {
+                paragraphs: vec![Paragraph {
+                    start: 0,
+                    offsets: vec![0],
+                    folded: md.text.to_lowercase(),
+                    text: md.text.clone(),
+                    source_bytes: Some(md.mapping.clone()),
+                }],
+            };
+        }
+        let visible = self.visible_ranges(doc, 0..doc.blocks.len());
+        let mut rows = vec![];
+        let mut start = 0;
+        while start < doc.blocks.len() {
+            let end = printed::end(&doc.blocks, &self.book.printed, start);
+            let (text, offsets, source_bytes) = if let Some(ranges) = visible.get(&start) {
+                let mut text = String::new();
+                let mut mapping = Vec::new();
+                for range in ranges {
+                    let offset = text.len();
+                    text.push_str(&doc.blocks[start].text[range.clone()]);
+                    mapping.push((offset..text.len(), range.clone()));
+                }
+                (text, vec![0], Some(mapping))
+            } else {
+                let (text, offsets) = printed::join(&doc.blocks[start..=end]);
+                (text, offsets, None)
+            };
+            rows.push(Paragraph {
+                start,
+                offsets,
+                folded: text.to_lowercase(),
+                text,
+                source_bytes,
+            });
+            start = end + 1;
+        }
+        SearchIndex { paragraphs: rows }
     }
 }
 /// Source offsets in a logical paragraph are stable when the reader changes its width.
@@ -172,16 +243,6 @@ impl SearchIndex {
                             0
                         };
                 }
-                if p.source_bytes.is_none()
-                    && let Some(ranges) = self.visible.get(&anchor.block)
-                {
-                    let i = ranges.partition_point(|r| r.end <= anchor.byte);
-                    if !ranges.get(i).is_some_and(|r| {
-                        r.start <= anchor.byte && last.end - p.offsets[part] <= r.end
-                    }) {
-                        continue;
-                    }
-                }
                 hits.push(SearchMatch {
                     anchor,
                     paragraph,
@@ -208,41 +269,17 @@ impl SearchIndex {
     pub fn context(&self, hit: &SearchMatch, width: usize) -> [String; 3] {
         let paragraph = &self.paragraphs[hit.paragraph];
         let text = &paragraph.text;
-        let visible = self
-            .visible
-            .get(&hit.anchor.block)
-            .filter(|_| paragraph.source_bytes.is_none());
-        let block_offset = paragraph.offsets[hit.anchor.block - paragraph.start];
-        let bounds = visible
-            .and_then(|ranges| ranges.iter().find(|r| r.contains(&hit.anchor.byte)))
-            .and_then(|r| {
-                let bounds = block_offset + r.start..block_offset + r.end;
-                text.get(bounds.clone()).map(|_| bounds)
-            })
-            .unwrap_or(0..text.len());
-        let neighbour = |index: usize, before: bool| {
-            let p = self.paragraphs.get(index)?;
-            let Some(ranges) = self.visible.get(&p.start) else {
-                return Some(p.text.as_str());
-            };
-            let range = if before {
-                ranges.last()?
-            } else {
-                ranges.first()?
-            };
-            p.text.get(range.clone())
-        };
-        let mut left = text[bounds.start..hit.bytes.start].chars().rev();
-        let mut right = text[hit.bytes.end..bounds.end].chars();
+        let mut left = text[..hit.bytes.start].chars().rev();
+        let mut right = text[hit.bytes.end..].chars();
         let mut prefix: Vec<_> = left.by_ref().take(width / 2).collect();
         let mut suffix: String = right.by_ref().take(width * 2).collect();
         let before = width / 2;
         if prefix.len() < before
-            && bounds.start == 0
             && let Some(prev) = hit
                 .paragraph
                 .checked_sub(1)
-                .and_then(|i| neighbour(i, true))
+                .and_then(|i| self.paragraphs.get(i))
+                .map(|p| p.text.as_str())
             && !prev.is_empty()
         {
             prefix.push(' ');
@@ -252,8 +289,10 @@ impl SearchIndex {
         }
         let used = suffix.chars().count();
         if used < width * 2
-            && bounds.end == text.len()
-            && let Some(next) = neighbour(hit.paragraph + 1, false)
+            && let Some(next) = self
+                .paragraphs
+                .get(hit.paragraph + 1)
+                .map(|p| p.text.as_str())
             && !next.is_empty()
         {
             suffix.push(' ');
@@ -359,8 +398,8 @@ mod tests {
             index.context(&hit, 40),
             ["Previous. İ ", "маяк", " Following."]
         );
-        index.visible.insert(0, vec![]);
-        index.visible.insert(2, vec![]);
+        index.paragraphs[0].text.clear();
+        index.paragraphs[2].text.clear();
         assert_eq!(index.context(&hit, 40), ["İ ", "маяк", ""]);
     }
     #[test]

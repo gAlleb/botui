@@ -570,6 +570,51 @@ fn styled_fixture(body: &str, css: &str) -> botui_core::Document {
 }
 
 #[test]
+fn hidden_epub_text_does_not_enter_search_copy_or_study_quotes() {
+    use botui_core::{Anchor, LayoutMode, Pager, TextRange};
+    let doc = styled_fixture(
+        "<p>Alpha <span class='omit'>INVISIBLE </span>bravo charlie.</p><p class='omit'>Secret text.</p><p>Delta fox.</p><p>book<span class='omit'> X </span>case</p>",
+        "@media(max-width:500px){.omit{display:none}}",
+    );
+    let all = TextRange::new(
+        Anchor::default(),
+        Anchor {
+            block: 3,
+            byte: doc.blocks[3].text.len(),
+        },
+    );
+    let mut pager = Pager::new(&doc, 36, 20, LayoutMode::Single);
+    for width in [36, 7, 100, 25] {
+        pager.relayout(&doc, width, 20, LayoutMode::Single);
+        pager.finish_resize();
+        let index = pager.search_index(&doc);
+        if width == 100 {
+            assert_eq!(pager.clipboard_text(&doc, all), doc.text_range(all));
+            assert_eq!(index.matches("INVISIBLE").len(), 1);
+            continue;
+        }
+        let expected = "Alpha bravo charlie.\n\nDelta fox.\n\nbookcase";
+        assert_eq!(pager.clipboard_text(&doc, all), expected, "width {width}");
+        assert_eq!(pager.text_range(&doc, all), expected);
+        assert!(index.matches("INVISIBLE").is_empty());
+        assert!(index.matches("Secret").is_empty());
+        assert_eq!(index.matches("bookcase").len(), 1);
+        let hit = &index.matches("Alpha bravo")[0];
+        assert_eq!(index.excerpt(hit), "Alpha bravo charlie.");
+        assert_eq!(index.context(hit, 40), ["", "Alpha bravo", " charlie."]);
+        let visible = pager
+            .lines(0)
+            .iter()
+            .filter_map(|line| index.visible_range(hit, line).map(|r| &line.text[r]))
+            .collect::<String>();
+        assert_eq!(visible.replace(' ', ""), "Alphabravo");
+        let bravo = index.matches("bravo")[0].anchor;
+        assert_eq!(bravo.byte, doc.blocks[0].text.find("bravo").unwrap());
+        assert_eq!(doc.resolve_cfi(&doc.cfi(bravo).unwrap()), Some(bravo));
+    }
+}
+
+#[test]
 fn epub_table_dividers_follow_spanned_cells_and_preserve_source_addresses() {
     use botui_core::{Anchor, LayoutMode, Pager, Surface, TextRange};
     let doc = styled_fixture(
@@ -1656,6 +1701,18 @@ fn epub_marked_tex_keeps_partial_operand_cfis_and_copies_whole_formulas_once() {
     );
     for mode in [LayoutMode::Scroll, LayoutMode::Single, LayoutMode::Spread] {
         let pager = Pager::new(&doc, 40, 30, mode);
+        assert_eq!(pager.clipboard_text(&doc, range("71}{293")), tex);
+        assert_eq!(pager.clipboard_text(&doc, range(raw)), *raw);
+        let index = pager.search_index(&doc);
+        for word in ["Before", "after."] {
+            let hit = &index.matches(word)[0];
+            assert!(
+                pager
+                    .lines(0)
+                    .iter()
+                    .any(|line| index.visible_range(hit, line).is_some())
+            );
+        }
         let row = pager
             .lines(0)
             .iter()
@@ -2575,6 +2632,7 @@ fn copying_epub_code_restores_whitespace_across_inline_spans_and_wraps() {
             cells.last().unwrap().source.end,
         );
         assert_eq!(doc.clipboard_text(range), raw);
+        assert_eq!(p.clipboard_text(&doc, range), raw);
         assert_eq!(doc.text_range(range), canonical.as_str());
         let start = canonical.find("words").unwrap();
         let tail = TextRange::new(
