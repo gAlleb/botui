@@ -27,6 +27,30 @@ fn text(node: Node<'_, '_>) -> String {
     clean(&text)
 }
 
+// Capture link offsets while applying the same whitespace rules as the block.
+// The label alone cannot distinguish a footnote number from a digit in prose.
+fn block_text(
+    node: Node<'_, '_>,
+    block: usize,
+    links: &mut std::collections::HashMap<roxmltree::NodeId, (usize, usize)>,
+) -> String {
+    let mut out = String::new();
+    for child in node.descendants().filter(Node::is_text) {
+        if let Some(link) = child
+            .ancestors()
+            .take_while(|n| *n != node)
+            .find(|n| n.has_tag_name("a"))
+        {
+            links.entry(link.id()).or_insert((block, out.len()));
+        }
+        crate::xhtml::append_text(&mut out, child.text().unwrap_or_default());
+    }
+    if out.ends_with(' ') {
+        out.pop();
+    }
+    out
+}
+
 pub(super) fn parse(bytes: &[u8], fallback: &str) -> Result<Document> {
     let xml = decode_xml(bytes)?;
     let doc = Xml::parse(&xml)?;
@@ -48,6 +72,7 @@ pub(super) fn parse(bytes: &[u8], fallback: &str) -> Result<Document> {
     let mut inline = std::collections::BTreeMap::new();
     let mut contents = Vec::new();
     let mut raw = vec![];
+    let mut link_starts = std::collections::HashMap::new();
     let mut tables = std::collections::BTreeMap::new();
     let mut ids = std::collections::HashMap::new();
     let mut note_targets = std::collections::HashMap::new();
@@ -132,7 +157,15 @@ pub(super) fn parse(bytes: &[u8], fallback: &str) -> Result<Document> {
                     } else {
                         blocks.len()
                     };
-                    raw.push((block, node.has_tag_name("image"), text(node), attr.value()));
+                    let start = link_starts.remove(&node.id());
+                    let block = start.map_or(block, |(block, _)| block);
+                    raw.push((
+                        block,
+                        node.has_tag_name("image"),
+                        text(node),
+                        attr.value(),
+                        start.map(|(_, byte)| byte),
+                    ));
                 }
                 continue;
             }
@@ -174,7 +207,7 @@ pub(super) fn parse(bytes: &[u8], fallback: &str) -> Result<Document> {
                 "v" | "text-author" | "td" | "th" => false,
                 _ => continue,
             };
-            let content = text(node);
+            let content = block_text(node, blocks.len(), &mut link_starts);
             if !content.is_empty() {
                 if matches!(node.tag_name().name(), "v" | "text-author") {
                     fixed_breaks.extend([blocks.len(), blocks.len() + 1]);
@@ -205,7 +238,7 @@ pub(super) fn parse(bytes: &[u8], fallback: &str) -> Result<Document> {
             })
             .filter_map(|n| n.attribute("id"))
             .collect();
-        for (block, image, label, href) in &mut raw {
+        for (block, image, label, href, _) in &mut raw {
             if *image
                 && href
                     .strip_prefix('#')
@@ -227,10 +260,9 @@ pub(super) fn parse(bytes: &[u8], fallback: &str) -> Result<Document> {
         }
     }
     use botui_core::{Anchor, Reference, Target};
-    let mut previous = (usize::MAX, 0);
     let references = raw
         .into_iter()
-        .filter_map(|(source, image, label, href)| {
+        .filter_map(|(source, image, label, href, start)| {
             let label = if label.is_empty() {
                 href.trim_start_matches('#').into()
             } else {
@@ -257,16 +289,12 @@ pub(super) fn parse(bytes: &[u8], fallback: &str) -> Result<Document> {
             } else {
                 return None;
             };
-            let bytes = (!image)
-                .then(|| {
-                    let text = &blocks.get(source)?.text;
-                    let start = if previous.0 == source { previous.1 } else { 0 };
-                    let from = start + text.get(start..)?.find(&label)?;
-                    let range = from..from + label.len();
-                    previous = (source, range.end);
-                    Some(range)
-                })
-                .flatten();
+            let bytes = start.and_then(|start| {
+                let text = &blocks.get(source)?.text;
+                let tail = text.get(start..)?.trim_start();
+                let from = text.len() - tail.len();
+                tail.starts_with(&label).then_some(from..from + label.len())
+            });
             Some(Reference {
                 bytes,
                 backlink: false,
@@ -377,4 +405,27 @@ fn faces(node: Node<'_, '_>, block: usize) -> Vec<botui_core::publisher::TextSpa
         spans.retain(|s| !s.bytes.is_empty());
     }
     spans
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn link_regions_follow_the_actual_xml_nodes_even_with_duplicate_labels() {
+        use botui_core::{LayoutMode, Pager};
+        let src = r##"<FictionBook xmlns:l="http://www.w3.org/1999/xlink"><body><section>
+            <p>В 1991 году <a l:href="#n"> 1 </a> и 1 <a l:href="#m"><emphasis>1</emphasis></a>.</p>
+        </section></body><body name="notes">
+            <section id="n"><p>Первое</p></section><section id="m"><p>Второе</p></section>
+        </body></FictionBook>"##;
+        let doc = super::parse(src.as_bytes(), "").unwrap();
+        let text = &doc.blocks[0].text;
+        let first = text.find("1 и").unwrap();
+        let last = text.rfind('1').unwrap();
+        assert_eq!(doc.references.len(), 2);
+        for (link, expected) in doc.references.iter().zip([first, last]) {
+            assert_eq!(link.bytes, Some(expected..expected + 1));
+            let pager = Pager::new(&doc, 80, 8, LayoutMode::Single);
+            assert_eq!(pager.lines(0)[0].link_range(&doc, link), link.bytes);
+        }
+    }
 }

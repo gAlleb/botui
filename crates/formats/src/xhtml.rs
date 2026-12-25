@@ -68,7 +68,7 @@ pub(super) fn clean(input: &str) -> String {
 
 // Keep one pending ASCII space. Its byte position is also the beginning of
 // the next inline run, so extracting thousands of offsets stays linear.
-fn append_text(out: &mut String, text: &str) {
+pub(super) fn append_text(out: &mut String, text: &str) {
     for ch in text.chars() {
         if ch.is_whitespace() {
             if !out.is_empty() && !out.ends_with(' ') {

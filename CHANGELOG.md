@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Make FB2 footnote numbers clickable at the actual link, even when the paragraph repeats the same digits.
 - Sync EPUB and FB2 highlights ending at a formatting boundary before a space with BookOrbit.
 - Return previously finished books to Currently reading and `--resume` when you go back to an earlier passage or page.
 - Check a cached BookOrbit edition when Read is pressed before the book card finishes loading, including updates that keep the same file size.
