@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Sync EPUB and FB2 highlights ending at a formatting boundary before a space with BookOrbit.
 - Return previously finished books to Currently reading and `--resume` when you go back to an earlier passage or page.
 - Check a cached BookOrbit edition when Read is pressed before the book card finishes loading, including updates that keep the same file size.
 - Resume a downloaded edition after reading it through BookOrbit with `botui --resume`. Saving a copy in advance does not count as reading.

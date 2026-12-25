@@ -12,6 +12,37 @@ fn archive(items: &[(&str, &str)]) -> Cursor<Vec<u8>> {
 }
 
 #[test]
+fn cfi_range_can_end_at_an_inline_node_before_a_collapsed_space() {
+    use botui_core::{Anchor, TextRange};
+    let epub = read_book(archive(&[
+        ("META-INF/container.xml", "<container><rootfile full-path='p'/></container>"),
+        ("p", "<package><metadata/><manifest><item id='c' href='c' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='c'/></spine></package>"),
+        ("c", "<html><head/><body><p>Alpha <em>bravo</em> charlie.</p></body></html>"),
+    ]), "Inline").unwrap();
+    let fb2 = super::fb2::parse(
+        b"<FictionBook><body><section><p>Alpha <emphasis>bravo</emphasis> charlie.</p></section></body></FictionBook>",
+        "Inline",
+    ).unwrap();
+    for book in [&epub, &fb2] {
+        let at = |byte| Anchor { block: 0, byte };
+        for (start, end) in [(0, 5), (6, 11), (12, 19), (0, 11)] {
+            let range = TextRange::new(at(start), at(end));
+            let address = book.try_range_cfi(range).unwrap();
+            assert_eq!(book.resolve_range_cfi(&address), Some(range));
+        }
+        assert!(
+            book.cfi(at(5)).is_none(),
+            "a reading point in the gap is still ambiguous"
+        );
+    }
+    let alpha = epub.word_at(Anchor::default()).unwrap();
+    assert_eq!(
+        epub.range_cfi(alpha).as_deref(),
+        Some("epubcfi(/6/2!/4/2,/1:0,/1:5)")
+    );
+}
+
+#[test]
 fn selected_epub_cells_keep_source_ranges_through_css_and_column_changes() {
     use botui_core::{LayoutMode, Pager};
     use unicode_width::UnicodeWidthStr;

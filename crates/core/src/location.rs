@@ -27,7 +27,7 @@ impl Document {
             return Err(NoExactLocation);
         }
         let a = self.cfi(range.start).ok_or(NoExactLocation)?;
-        let b = self.cfi(range.end).ok_or(NoExactLocation)?;
+        let b = self.cfi_at(range.end, true).ok_or(NoExactLocation)?;
         fn inner(cfi: &str) -> Option<&str> {
             cfi.strip_prefix("epubcfi(")?.strip_suffix(')')
         }
@@ -89,9 +89,15 @@ impl Document {
         100.0 * (before + inside) as f64 / total.max(1) as f64
     }
     pub fn cfi(&self, a: Anchor) -> Option<String> {
+        self.cfi_at(a, false)
+    }
+
+    fn cfi_at(&self, a: Anchor, exclusive_end: bool) -> Option<String> {
         let runs = self.locations.0.get(&a.block)?;
         let text = &self.blocks.get(a.block)?.text;
-        let i = runs.partition_point(|r| r.end <= a.byte);
+        // A collapsed space between inline nodes has no run. An exclusive
+        // endpoint just before that space belongs to the preceding node.
+        let i = runs.partition_point(|r| r.end < a.byte || (!exclusive_end && r.end == a.byte));
         let r = runs.get(i).or_else(|| runs.last())?;
         let pos = a.byte;
         if pos < r.byte || pos > r.end {
