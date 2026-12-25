@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep precise text selection and links aligned with PDF pages whose CropBox differs from the MediaBox, including rotated pages.
 - Open a specific page or chapter with --page and --chapter, and temporarily hide inline illustrations with --no-images.
 - Print book metadata with --info FILE or the numbered contents with --toc FILE without opening the reader.
 - Restore the PDF text cursor to the saved character when jumping to a Vim mark, even after its page leaves the cache.

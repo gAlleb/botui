@@ -14,7 +14,7 @@ spec.loader.exec_module(s)
 BINARY = Path(os.environ.get('BOTUI_BINARY', s.ROOT / 'target/debug/botui')).resolve()
 
 
-def pdf(rotation=0):
+def pdf(rotation=0, crop=False):
     objects = [b'<< /Type /Catalog /Pages 2 0 R >>', b'<< /Type /Pages /Count 3 /Kids [3 0 R 5 0 R 7 0 R] >>']
     contents = [
         b'BT /F1 16 Tf 35 445 Td (PDF interaction audit) Tj /F1 12 Tf 0 -40 Td (Alpha interoperability Omega) Tj 0 -25 Td (Second line: microarchitecture.) Tj 0 -80 Td (Go to page three) Tj 0 -35 Td (Open example.invalid) Tj ET',
@@ -24,6 +24,8 @@ def pdf(rotation=0):
     for i, content in enumerate(contents):
         annotations = ' /Annots [9 0 R 10 0 R]' if i == 0 else ''
         turn = f' /Rotate {rotation}' if i == 0 else ''
+        if crop and i == 0:
+            turn += ' /CropBox [20 40 310 480]'
         objects.append(f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 500]{turn} /Resources << /Font << /F1 11 0 R >> >> /Contents {4+i*2} 0 R{annotations} >>'.encode())
         objects.append(f'<< /Length {len(content)} >>\nstream\n'.encode() + content + b'\nendstream')
     objects.extend([
@@ -40,11 +42,11 @@ def pdf(rotation=0):
     return data
 
 
-def check(root, precise, rotation=0):
-    d = root / (('precise' if precise else 'word-fallback')+f'-{rotation}')
+def check(root, precise, rotation=0, crop=False):
+    d = root / (('precise' if precise else 'word-fallback')+f'-{rotation}-{crop}')
     (d/'config/botui').mkdir(parents=True)
     (d/'config/botui/config.toml').write_text('reading_layout = "single"\n')
-    book = d/'interaction.pdf'; book.write_bytes(pdf(rotation))
+    book = d/'interaction.pdf'; book.write_bytes(pdf(rotation, crop))
     helpers = d/'bin'; helpers.mkdir()
     for name in ['wl-copy', 'xclip', 'xsel', 'pbcopy']:
         p = helpers/name; p.write_text('#!/bin/sh\n/bin/cat > "$HOME/copied"\n'); p.chmod(0o755)
@@ -91,7 +93,7 @@ def check(root, precise, rotation=0):
                 if (d/'opened-url').exists(): break
                 time.sleep(.03)
             assert (d/'opened-url').read_text() == 'https://example.invalid/botui-audit'
-        print('PASS PDF interaction', 'characters and links' if precise else 'without optional GI', 'rotation', rotation, flush=True)
+        print('PASS PDF interaction', 'characters and links' if precise else 'without optional GI', 'rotation', rotation, 'CropBox' if crop else '', flush=True)
     finally:
         t.run('kill-server', required=False)
 
@@ -101,5 +103,6 @@ if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='botui-pdf-interaction-') as tmp:
         if gi.returncode == 0:
             for rotation in [0,90,180,270]: check(Path(tmp), True, rotation)
+            for rotation in [0,90]: check(Path(tmp), True, rotation, crop=True)
         else: print('SKIP exact PDF geometry: optional Poppler GI unavailable')
         check(Path(tmp), False)

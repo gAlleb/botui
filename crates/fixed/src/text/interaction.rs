@@ -12,7 +12,13 @@ pub struct Link {
     pub target: LinkTarget,
 }
 
-pub(super) fn enrich(path: &Path, page: u32, cancel: &AtomicBool, result: &mut PageText) {
+pub(super) fn enrich(
+    path: &Path,
+    page: u32,
+    cancel: &AtomicBool,
+    result: &mut PageText,
+    crop: [f32; 4],
+) {
     let mut cmd = Command::new("python3");
     cmd.args(["-I", "-c", include_str!("interaction.py")])
         .arg(path.canonicalize().unwrap_or_else(|_| path.to_owned()))
@@ -22,7 +28,7 @@ pub(super) fn enrich(path: &Path, page: u32, cancel: &AtomicBool, result: &mut P
     if let Ok(data) = crate::output(cmd, cancel, 8 << 20)
         && let Ok(xml) = std::str::from_utf8(&data)
     {
-        apply(xml, result);
+        apply(xml, result, crop);
     }
 }
 
@@ -41,17 +47,29 @@ fn bounds(n: roxmltree::Node<'_, '_>) -> Option<[f32; 4]> {
     ];
     (r[0] <= r[2] && r[1] <= r[3]).then(|| r.map(|v| v.clamp(0., 1.)))
 }
-fn apply(xml: &str, result: &mut PageText) {
+fn apply(xml: &str, result: &mut PageText, [left, top, right, bottom]: [f32; 4]) {
     let Ok(doc) = roxmltree::Document::parse(xml) else {
         return;
     };
     let root = doc.root_element();
+    let (width, height) = (right - left, bottom - top);
     if number(root, "width")
         .zip(number(root, "height"))
-        .is_none_or(|(w, h)| (w - result.size[0]).abs() > 0.1 || (h - result.size[1]).abs() > 0.1)
+        .is_none_or(|(w, h)| {
+            (w - width * result.size[0]).abs() > 0.1 || (h - height * result.size[1]).abs() > 0.1
+        })
     {
         return;
     }
+    let media_bounds = |node| {
+        let [x0, y0, x1, y1] = bounds(node)?;
+        Some([
+            left + x0 * width,
+            top + y0 * height,
+            left + x1 * width,
+            top + y1 * height,
+        ])
+    };
     result.links = root
         .children()
         .filter(|n| n.has_tag_name("link"))
@@ -77,7 +95,7 @@ fn apply(xml: &str, result: &mut PageText) {
                 }
             };
             Some(Link {
-                bounds: bounds(n)?,
+                bounds: media_bounds(n)?,
                 target,
             })
         })
@@ -93,7 +111,7 @@ fn apply(xml: &str, result: &mut PageText) {
                 if ch.is_whitespace() {
                     [0.; 4]
                 } else {
-                    bounds(n)?
+                    media_bounds(n)?
                 },
             ))
         })
@@ -245,7 +263,7 @@ mod tests {
     #[test]
     fn genuine_unicode_geometry_preserves_text_offsets_and_saved_word_boxes() {
         let mut p = page();
-        apply(GEOMETRY, &mut p);
+        apply(GEOMETRY, &mut p, [0., 0., 1., 1.]);
         assert_eq!(p.text, "Жи fi");
         assert_eq!(p.characters.len(), 5);
         assert_eq!(p.characters[1].bytes, 2..4);
@@ -272,7 +290,7 @@ mod tests {
             ">и</char>",
             ">и</char><char x0=\"0.3\" x1=\"0.3\" y0=\"0.2\" y1=\"0.3\">\u{301}</char>",
         );
-        apply(&xml, &mut p);
+        apply(&xml, &mut p, [0., 0., 1., 1.]);
         assert_eq!(p.characters.len(), 5);
         assert_eq!(&p.text[p.characters[1].bytes.clone()], "и\u{301}");
         assert_eq!(p.characters[1].bounds, [0.22, 0.2, 0.3, 0.3]);
@@ -288,7 +306,7 @@ mod tests {
             GEOMETRY.replace("x0=\"0.22\"", "x0=\"0.02\""),
         ] {
             let mut p = page();
-            apply(&xml, &mut p);
+            apply(&xml, &mut p, [0., 0., 1., 1.]);
             assert!(p.characters.is_empty());
             assert_eq!(p.units().len(), 2);
             assert_eq!(p.text, "Жи fi");

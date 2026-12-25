@@ -109,16 +109,23 @@ fn load_page(
         result => result?,
     };
     let xml = String::from_utf8_lossy(&output);
+    let mut geometry = Geometry::default();
     let mut result = if glib {
         parse(&xml)?
     } else {
-        parse_rotated_pages(&xml, Some((path, page, cancel)))?
+        let mut info = Command::new("pdfinfo");
+        info.args(["-box", "-f", &page.to_string(), "-l", &page.to_string()])
+            .arg(path.canonicalize()?);
+        if let Ok(bytes) = crate::output(info, cancel, 1 << 20) {
+            geometry = Geometry::read(&String::from_utf8_lossy(&bytes), page);
+        }
+        parse_rotated_pages(&xml, geometry.rotation)?
             .into_iter()
             .next()
             .ok_or_else(|| io::Error::other("PDF text page is missing"))?
     };
     if interactive {
-        interaction::enrich(path, page, cancel, &mut result);
+        interaction::enrich(path, page, cancel, &mut result, geometry.crop());
         result.interactive = true;
     }
     if !glib {
@@ -135,13 +142,75 @@ fn parse(xml: &str) -> io::Result<PageText> {
 }
 
 pub(crate) fn parse_pages(xml: &str) -> io::Result<Vec<PageText>> {
-    parse_rotated_pages(xml, None)
+    parse_rotated_pages(xml, 0)
 }
 
-fn parse_rotated_pages(
-    xml: &str,
-    source: Option<(&Path, u32, &AtomicBool)>,
-) -> io::Result<Vec<PageText>> {
+#[derive(Default)]
+struct Geometry {
+    rotation: i32,
+    media: Option<[f32; 4]>,
+    crop: Option<[f32; 4]>,
+}
+
+impl Geometry {
+    fn read(info: &str, page: u32) -> Self {
+        let mut geometry = Self::default();
+        for line in info.lines() {
+            let mut fields = line.split_whitespace();
+            if fields.next() != Some("Page")
+                || fields.next().and_then(|n| n.parse().ok()) != Some(page)
+            {
+                continue;
+            }
+            let key = fields.next();
+            let rect = |mut fields: std::str::SplitWhitespace<'_>| {
+                let mut values = [0.; 4];
+                for v in &mut values {
+                    *v = fields
+                        .next()?
+                        .parse::<f32>()
+                        .ok()
+                        .filter(|v| v.is_finite())?;
+                }
+                (values[0] < values[2] && values[1] < values[3]).then_some(values)
+            };
+            match key {
+                Some("rot:") => {
+                    geometry.rotation = fields
+                        .next()
+                        .and_then(|s| s.parse::<i32>().ok())
+                        .unwrap_or_default()
+                        .rem_euclid(360)
+                }
+                Some("MediaBox:") => geometry.media = rect(fields),
+                Some("CropBox:") => geometry.crop = rect(fields),
+                _ => (),
+            }
+        }
+        geometry
+    }
+
+    // Poppler GLib measures from the visible CropBox. The raster, search
+    // words and existing annotations use the full, rotated MediaBox.
+    fn crop(&self) -> [f32; 4] {
+        let (Some([l, b, r, t]), Some([x0, y0, x1, y1])) = (self.media, self.crop) else {
+            return [0., 0., 1., 1.];
+        };
+        let mut region = [
+            (x0 - l) / (r - l),
+            (t - y1) / (t - b),
+            (x1 - l) / (r - l),
+            (t - y0) / (t - b),
+        ];
+        for _ in 0..self.rotation / 90 {
+            let [left, top, right, bottom] = region;
+            region = [1. - bottom, left, 1. - top, right];
+        }
+        region
+    }
+}
+
+fn parse_rotated_pages(xml: &str, rotation: i32) -> io::Result<Vec<PageText>> {
     let doc = roxmltree::Document::parse_with_options(
         xml,
         roxmltree::ParsingOptions {
@@ -150,50 +219,9 @@ fn parse_rotated_pages(
         },
     )
     .map_err(io::Error::other)?;
-    let pages: Vec<_> = doc
-        .descendants()
+    doc.descendants()
         .filter(|n| n.has_tag_name("page"))
-        .collect();
-    let rotations = source
-        .and_then(|(path, first, cancel)| {
-            let mut cmd = Command::new("pdfinfo");
-            cmd.args([
-                "-f",
-                &first.to_string(),
-                "-l",
-                &(first + pages.len().saturating_sub(1) as u32).to_string(),
-            ])
-            .arg(path);
-            crate::output(cmd, cancel, 1 << 20).ok()
-        })
-        .map(|bytes| {
-            String::from_utf8_lossy(&bytes)
-                .lines()
-                .filter_map(|line| {
-                    let mut parts = line.split_whitespace();
-                    if parts.next()? != "Page" {
-                        return None;
-                    }
-                    let page = parts.next()?.parse::<u32>().ok()?;
-                    if parts.next()? != "rot:" {
-                        return None;
-                    }
-                    Some((page, parts.next()?.parse::<i32>().ok()?.rem_euclid(360)))
-                })
-                .collect::<std::collections::BTreeMap<_, _>>()
-        })
-        .unwrap_or_default();
-    pages
-        .into_iter()
-        .enumerate()
-        .map(|(i, page)| {
-            parse_page(
-                page,
-                source
-                    .and_then(|(_, first, _)| rotations.get(&(first + i as u32)).copied())
-                    .unwrap_or(0),
-            )
-        })
+        .map(|page| parse_page(page, rotation))
         .collect()
 }
 
