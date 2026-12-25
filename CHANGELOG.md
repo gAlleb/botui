@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep offline moves when the first BookOrbit download cannot retrieve progress. Show a warning and let the reader choose a position before uploading it.
 - Keep the last reading position for offline use and offer both positions when another device updates BookOrbit just before the reader closes.
 - Point the duplicate bookmark warning to Space b l, the shortcut for choosing a bookmark.
 - List borrow-only and indirect acquisitions in OPDS 1 without offering an unusable direct download.

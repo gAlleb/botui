@@ -25,6 +25,9 @@ pub fn account(server: &str, user: &str) -> String {
 pub struct Copy {
     account: String,
     base: Progress,
+    // Missing progress during the first download is not a confirmed reset.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unknown_base: bool,
     pending: Option<Move>,
 }
 fn sidecar(book: &Path) -> PathBuf {
@@ -116,17 +119,31 @@ pub fn remove_download(book: &Path, source: crate::cache::Source) -> io::Result<
     Ok(())
 }
 
-pub fn associate(book: &Path, account: String, base: Progress) -> io::Result<()> {
+pub fn associate(
+    book: &Path,
+    account: String,
+    file_id: u64,
+    base: Option<Progress>,
+) -> io::Result<()> {
     let path = sidecar(book);
     let _lock = lock(book.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
-    if load(&path)?.is_some_and(|r| r.pending.is_some()) {
+    if load(&path)?.is_some_and(|r| r.pending.is_some() || base.is_none()) {
         return Ok(());
     }
     write(
         &path,
         &Copy {
             account,
-            base,
+            unknown_base: base.is_none(),
+            base: base.unwrap_or(Progress {
+                file_id,
+                percentage: 0.,
+                updated_at: None,
+                text: botui_bookorbit::progress::TextPosition {
+                    cfi: None,
+                    page: None,
+                },
+            }),
             pending: None,
         },
     )
@@ -208,6 +225,7 @@ impl Copy {
             ));
         }
         self.base = server.clone();
+        self.unknown_base = false;
         if !keep_offline {
             self.pending = None;
         }
@@ -347,7 +365,8 @@ pub fn sync(
         // Finishing the last viewport can change only the percentage.
         let matches = matches_move(&current, m);
         let saved = matches
-            || (current == record.base
+            || (!record.unknown_base
+                && current == record.base
                 && session.with_token(|a, t| a.save_move(t, &record.base, m))?);
         if saved {
             let acknowledged = if matches {
@@ -361,6 +380,7 @@ pub fn sync(
             };
             if latest == record {
                 record.base = acknowledged;
+                record.unknown_base = false;
                 record.pending = None;
                 write(&path, &record)?;
             } else if latest.account == record.account
@@ -369,6 +389,7 @@ pub fn sync(
                 && matches_move(&acknowledged, m)
             {
                 latest.base = acknowledged;
+                latest.unknown_base = false;
                 write(&path, &latest)?;
             }
         } else {
@@ -393,6 +414,7 @@ pub fn reset_positions(account: &str, files: &[u64]) -> io::Result<()> {
             && files.contains(&copy.base.file_id)
         {
             copy.pending = None;
+            copy.unknown_base = false;
             copy.base.updated_at = None;
             copy.base.percentage = 0.;
             copy.base.text.cfi = None;

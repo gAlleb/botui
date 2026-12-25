@@ -331,7 +331,7 @@ enum Loaded {
         Option<String>,
         Option<crate::reader::bookmarks::ServerMarks>,
     ),
-    Kept(Source),
+    Kept(Source, Option<String>),
     Status(
         u64,
         botui_bookorbit::detail::UserStatus,
@@ -777,7 +777,7 @@ impl Shelf {
                     cat.download(href, f.as_file_mut(), cancel, limit, progress)?;
                     if keep {
                         crate::cache::keep_opds(f.path(), &title, kind.label(), cancel)?;
-                        Ok(Loaded::Kept(Source::Opds))
+                        Ok(Loaded::Kept(Source::Opds, None))
                     } else {
                         Ok(Loaded::File(f.into_temp_path(), None, None))
                     }
@@ -817,10 +817,7 @@ impl Shelf {
                 let sync_notice = crate::offline::sync(&session, &account, cancel)
                     .unwrap_or_else(|e| Some(format!("Offline progress is pending: {e}")));
                 let (base, note) = match session.with_token(|api, t| api.progress(t, file.id)) {
-                    Ok(p) => {
-                        crate::offline::associate(&path, account, p.clone())?;
-                        (Some(p), sync_notice)
-                    }
+                    Ok(p) => (Some(p), sync_notice),
                     Err(e)
                         if botui_bookorbit::is_forbidden(e.as_ref())
                             || botui_bookorbit::is_unauthorized(e.as_ref()) =>
@@ -829,11 +826,12 @@ impl Shelf {
                     }
                     Err(_) => (
                         None,
-                        Some("BookOrbit progress unavailable. Reading the local copy.".into()),
+                        Some("BookOrbit progress unavailable. Reopen online to sync.".into()),
                     ),
                 };
+                crate::offline::associate(&path, account, file.id, base.clone())?;
                 if keep {
-                    return Ok(Loaded::Kept(Source::BookOrbit));
+                    return Ok(Loaded::Kept(Source::BookOrbit, note));
                 }
                 if base.is_none() && crate::offline::Copy::open(&path)?.is_some() {
                     return Ok(Loaded::NativeFile(path, base, note, None));
@@ -1310,7 +1308,14 @@ impl Shelf {
                     meta.read_status = Some(status);
                 }
             }
-            Loaded::Kept(source) => self.notice = Some(format!("Saved in {}", source.label())),
+            Loaded::Kept(source, warning) => {
+                let mut message = format!("Saved in {}", source.label());
+                if let Some(warning) = warning {
+                    message.push_str(". ");
+                    message.push_str(&warning);
+                }
+                self.notice = Some(message);
+            }
             Loaded::Moved { saved: false, .. } => {
                 self.notice = Some(
                     "Another device updated this book. This device kept its local position.".into(),

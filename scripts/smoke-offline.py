@@ -99,6 +99,56 @@ def jump(term, number):
     term.wait("Reader opens selected chapter", lambda f: f.strip().startswith(f"Chapter {number}"))
 
 
+class MissingProgress(shelf.Handler):
+    def do_GET(self):
+        if self.server.fail_progress and self.path.startswith(shelf.API + "/reading-progress?"):
+            return self.reply(503, {})
+        return super().do_GET()
+
+
+with tempfile.TemporaryDirectory() as name, shelf.Fixture(False) as server:
+    tmp = Path(name)
+    binary = Path(os.environ.get("BOTUI_TEST_BIN", shelf.ROOT / "target/debug/botui"))
+    url = f"http://127.0.0.1:{server.server_port}/reader"
+    server.files[301] = ("epub", "application/epub+zip", chapter_book())
+    server.RequestHandlerClass = MissingProgress
+    server.fail_progress = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    config = tmp / "config/botui/config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text('zen = true\nreading_layout = "single"\n')
+    term = shelf.Terminal(tmp, binary, url)
+    try:
+        shelf.login(term, url)
+        term.keys("Enter")
+        shelf.formats(term)
+        term.keys("d")
+        term.see("progress unavailable")
+        shelf.quit_shelf(term)
+        term = shelf.Terminal(tmp, binary, args=[])
+        term.see("Choose a library")
+        term.keys("d")
+        term.click(shelf.BOOK, term.see(shelf.BOOK))
+        term.see("Chapter 1")
+        jump(term, 7)
+        term.keys("Space", "q")
+        term.see("BookOrbit offline downloads")
+        shelf.quit_shelf(term)
+        server.fail_progress = False
+        term = shelf.Terminal(tmp, binary, url)
+        shelf.login(term, url)
+        term.keys("Enter")
+        term.click("EPUB", shelf.formats(term))
+        choice = term.see("Use offline position")
+        assert not server.saved, "A missing baseline must not authorize even an apparently empty server write"
+        term.click("Use offline position", choice)
+        term.wait("Recover offline chapter", lambda f: f.strip().startswith("Chapter 7"))
+        assert server.saved == [301]
+    finally:
+        term.run("kill-server", required=False)
+        server.shutdown()
+
+
 with tempfile.TemporaryDirectory() as name, shelf.Fixture(False) as server:
     tmp = Path(name)
     binary = Path(os.environ.get("BOTUI_TEST_BIN", shelf.ROOT / "target/debug/botui"))
