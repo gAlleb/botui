@@ -280,34 +280,35 @@ impl PageLine {
         };
         (content || !self.figures.is_empty()).then_some(self.start)
     }
-    pub(crate) fn source_range(
+    pub(crate) fn source_ranges(
         &self,
         block: usize,
-        bytes: &std::ops::Range<usize>,
-    ) -> Option<std::ops::Range<usize>> {
-        let mut visible: Option<std::ops::Range<usize>> = None;
-        for span in &self.spans {
-            let Some(at) = span.source else { continue };
+        bytes: std::ops::Range<usize>,
+    ) -> impl Iterator<Item = std::ops::Range<usize>> {
+        self.spans.iter().filter_map(move |span| {
+            let at = span.source?;
             if at.block != block || at.byte >= bytes.end || span.source_end <= bytes.start {
-                continue;
+                return None;
             }
-            let range = if span.bytes.len() == span.source_end - at.byte {
+            Some(if span.bytes.len() == span.source_end - at.byte {
                 span.bytes.start + bytes.start.saturating_sub(at.byte)
                     ..span.bytes.end - span.source_end.saturating_sub(bytes.end)
             } else {
                 span.bytes.clone()
-            };
-            match &mut visible {
-                Some(r) if r.end == range.start => r.end = range.end,
-                Some(_) => break,
-                None => visible = Some(range),
-            }
-        }
-        visible
+            })
+        })
     }
     pub fn link_range(&self, doc: &Document, link: &Reference) -> Option<std::ops::Range<usize>> {
         if !self.spans.is_empty() {
-            return self.source_range(link.source, link.bytes.as_ref()?);
+            let mut pieces = self.source_ranges(link.source, link.bytes.clone()?);
+            let mut visible = pieces.next()?;
+            for range in pieces {
+                if visible.end != range.start {
+                    break;
+                }
+                visible.end = range.end;
+            }
+            return Some(visible);
         }
         if link.source != self.start.block || self.text.is_empty() {
             return None;

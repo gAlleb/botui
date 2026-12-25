@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Match and copy spaces at Markdown soft breaks and table cell boundaries without joining unrelated words.
 - Make paragraph jumps in long Markdown files use a precomputed index in both views.
 - Keep FB2 table cells searchable and selectable across line wraps and narrow layouts.
 - Keep Markdown search results on one row so a mouse click opens the numbered match.

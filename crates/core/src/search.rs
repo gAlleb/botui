@@ -280,7 +280,11 @@ impl SearchIndex {
     pub fn visible_range(&self, hit: &SearchMatch, line: &PageLine) -> Option<Range<usize>> {
         let p = self.paragraphs.get(hit.paragraph)?;
         if !line.spans.is_empty() {
-            return line.source_range(hit.anchor.block, &(hit.anchor.byte..hit.source_end));
+            // A phrase can cross visual spaces without source bytes, e.g.
+            // a Markdown soft break, table padding or justified prose.
+            return line
+                .source_ranges(hit.anchor.block, hit.anchor.byte..hit.source_end)
+                .reduce(|first, last| first.start..last.end);
         }
         let part = line.start.block.checked_sub(p.start)?;
         let from = p.offsets.get(part)?.checked_add(line.start.byte)?;

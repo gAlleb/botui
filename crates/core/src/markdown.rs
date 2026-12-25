@@ -2,15 +2,17 @@
 use crate::{Anchor, Markdown, TextRange};
 use std::ops::Range;
 impl Markdown {
-    pub fn index(&mut self, raw: &str) {
+    pub fn index(&mut self, raw: &str, separators: &std::collections::HashMap<usize, char>) {
         self.text.clear();
         self.mapping.clear();
         let mut previous = None;
-        for p in &self.passages {
-            if let Some(end) = previous
-                && raw[end..p.start.byte].contains('\n')
-            {
-                self.text.push('\n');
+        for (i, p) in self.passages.iter().enumerate() {
+            if let Some(end) = previous {
+                if let Some(&sep) = separators.get(&i) {
+                    self.text.push(sep);
+                } else if raw[end..p.start.byte].contains('\n') {
+                    self.text.push('\n');
+                }
             }
             let start = self.text.len();
             self.text

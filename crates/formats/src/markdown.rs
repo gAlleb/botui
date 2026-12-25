@@ -549,6 +549,7 @@ fn parse(raw: String, fallback: &str) -> Document {
     let mut parents: Vec<(usize, usize)> = Vec::new();
     let mut links: Vec<(usize, String)> = Vec::new();
     let mut paragraphs = Vec::new();
+    let mut separators = std::collections::HashMap::new();
     let mut lists: Vec<Option<u64>> = Vec::new();
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
@@ -561,6 +562,17 @@ fn parse(raw: String, fallback: &str) -> Document {
     let mut has_math = false;
     for (event, range) in Parser::new_ext(&input, options).into_offset_iter() {
         let range = original(range.start)..original(range.end);
+        // These separators have no selectable source text of their own.
+        // Key them to the next passage so formatting tags cannot swallow them.
+        match &event {
+            Event::SoftBreak | Event::End(TagEnd::TableCell) => {
+                separators.insert(passages.len(), ' ');
+            }
+            Event::End(TagEnd::TableHead | TagEnd::TableRow) => {
+                separators.insert(passages.len(), '\n');
+            }
+            _ => {}
+        }
         if matches!(
             &event,
             Event::Start(
@@ -841,7 +853,10 @@ fn parse(raw: String, fallback: &str) -> Document {
         text: String::new(),
         mapping: Vec::new(),
     });
-    doc.markdown.as_mut().unwrap().index(&doc.blocks[0].text);
+    doc.markdown
+        .as_mut()
+        .unwrap()
+        .index(&doc.blocks[0].text, &separators);
     doc
 }
 
@@ -1235,6 +1250,46 @@ $x^2$ \[ untouched \]
                 .any(|l| l.text.contains("Before a b after"))
         );
     }
+    #[test]
+    fn formatted_search_words_and_copy_share_soft_breaks_and_cell_boundaries() {
+        let text = "The book **is**\nabout Mars.  \nEnd.\n\n| City | Country |\n|---|---|\n| Paris | France |\n| Москва | Россия |";
+        let mut doc = parse(text.into(), "test");
+        let all = TextRange::new(
+            Anchor::default(),
+            Anchor {
+                block: 0,
+                byte: text.len(),
+            },
+        );
+        let pager = Pager::new(&doc, 80, 25, LayoutMode::Single);
+        let index = pager.search_index(&doc);
+        assert_eq!(
+            doc.clipboard_text(all),
+            "The book is about Mars.\nEnd.\nCity Country\nParis France\nМосква Россия"
+        );
+        assert!(index.matches("ParisFrance").is_empty());
+        assert!(index.matches("Mars. End.").is_empty());
+        for phrase in ["is about", "City Country", "Paris France", "Москва Россия"] {
+            let hits = index.matches(phrase);
+            assert_eq!(hits.len(), 1, "{phrase}");
+            let word = phrase.split_whitespace().next().unwrap();
+            assert_eq!(hits[0].anchor.byte, text.find(word).unwrap());
+            assert_eq!(doc.text_range(doc.word_at(hits[0].anchor).unwrap()), word);
+            let highlighted = pager
+                .lines(0)
+                .iter()
+                .filter_map(|line| index.visible_range(&hits[0], line).map(|r| &line.text[r]))
+                .collect::<String>();
+            for token in phrase.split_whitespace() {
+                assert!(highlighted.contains(token), "{phrase} in {highlighted:?}");
+            }
+        }
+        doc.toggle_markdown();
+        assert_eq!(doc.clipboard_text(all), text);
+        let source = Pager::new(&doc, 80, 25, LayoutMode::Single).search_index(&doc);
+        assert!(source.matches("Paris France").is_empty());
+    }
+
     #[test]
     fn paragraph_stops_follow_the_active_view_and_skip_empty_cells() {
         let text = "# Title\n\n- **Москва**\n  - вложенный\n\n| A | B |\n|---|---|\n|   | Done |\n";

@@ -127,17 +127,14 @@ impl Document {
             let raw = &self.blocks[0].text;
             let mut result = String::new();
             let mut previous = None;
-            for passage in &md.passages {
+            for (passage, (display, _)) in md.passages.iter().zip(&md.mapping) {
                 let start = passage.start.byte.max(range.start.byte);
                 let end = passage.end.min(range.end.byte);
                 if start >= end {
                     continue;
                 }
                 if let Some(last) = previous {
-                    let gap = &raw[last..start];
-                    if gap.contains('\n') {
-                        result.push('\n');
-                    }
+                    result.push_str(&md.text[last..display.start]);
                 }
                 if clipboard
                     && md
@@ -151,7 +148,7 @@ impl Document {
                 } else if let Some(text) = raw.get(start..end) {
                     result.push_str(text);
                 }
-                previous = Some(end);
+                previous = Some(display.end);
             }
             return result;
         }
