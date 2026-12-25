@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Load precise character positions for the PDF search cursor even while the first page image is still rendering.
 - Show the number of acknowledged annotations in Space a s and jump to a local, pending or unconfirmed mark from its status row.
 - Exclude CSS-hidden EPUB text from search, previews, copy, notes and lookup while preserving original passage locations.
 - Keep the reader responsive while PDF search fetches the exact position of a match, including jumps from the results list.

@@ -3,6 +3,8 @@
 import importlib.util
 import json
 import os
+import shutil
+import sys
 from pathlib import Path
 import subprocess
 import tempfile
@@ -42,7 +44,7 @@ def pdf(rotation=0, crop=False):
     return data
 
 
-def check(root, precise, rotation=0, crop=False):
+def check(root, precise, rotation=0, crop=False, slow_raster=False):
     d = root / (('precise' if precise else 'word-fallback')+f'-{rotation}-{crop}')
     (d/'config/botui').mkdir(parents=True)
     (d/'config/botui/config.toml').write_text('reading_layout = "single"\n')
@@ -51,6 +53,17 @@ def check(root, precise, rotation=0, crop=False):
     for name in ['wl-copy', 'xclip', 'xsel', 'pbcopy']:
         p = helpers/name; p.write_text('#!/bin/sh\n/bin/cat > "$HOME/copied"\n'); p.chmod(0o755)
     p = helpers/'xdg-open'; p.write_text('#!/bin/sh\nprintf "%s" "$1" > "$HOME/opened-url"\n'); p.chmod(0o755)
+    if slow_raster:
+        p = helpers/'pdftoppm'
+        p.write_text(f"""#!{sys.executable}
+import os, sys, time
+from pathlib import Path
+Path('raster-started').touch()
+while not Path('release-raster').exists():
+    time.sleep(.01)
+os.execv({shutil.which("pdftoppm")!r}, ['pdftoppm', *sys.argv[1:]])
+""")
+        p.chmod(0o755)
     if not precise:
         p = helpers/'python3'; p.write_text('#!/bin/sh\nexit 127\n'); p.chmod(0o755)
     path = str(helpers) + os.pathsep + os.environ['PATH']
@@ -67,16 +80,22 @@ def check(root, precise, rotation=0, crop=False):
 
     try:
         t.see('1 / 3')
+        if slow_raster:
+            t.wait('Rendering first page', lambda _: (d/'raster-started').exists())
         for _ in range(rotation//90): t.keys('Space','r','R')
         find('interoperability')
         t.keys('Space','c')
         t.wait('Text geometry ready', lambda f: 'NORMAL' in f and 'Loading text' not in f)
         t.keys('y','i','w'); copied('interoperability')
-        t.keys('m', 'a', 'w', 'y', 'i', 'w'); copied('Omega')
-        t.keys("'", 'a', 'y', 'i', 'w'); copied('interoperability')
+        if not slow_raster:
+            t.keys('m', 'a', 'w', 'y', 'i', 'w'); copied('Omega')
+            t.keys("'", 'a', 'y', 'i', 'w'); copied('interoperability')
         if precise:
             (d/'copied').unlink()
             t.keys('v','4','l','y'); copied('inter')
+            if slow_raster:
+                (d/'release-raster').touch()
+                t.wait('Rendered first page', lambda f: '▀' in f or '▄' in f)
             t.keys('g','v','Space','a','h'); t.see('Highlight'); t.keys('Enter'); t.see('Annotation saved')
             notes = json.loads(next((d/'state/botui/positions').glob('*.notes')).read_text())
             assert notes[0]['quote'] == 'inter' and len(notes[0]['pdf_regions']) == 1, notes
@@ -102,7 +121,8 @@ if __name__ == '__main__':
     gi = subprocess.run(['python3','-I','-c', "import gi; gi.require_version('Poppler','0.18'); from gi.repository import Poppler"], capture_output=True)
     with tempfile.TemporaryDirectory(prefix='botui-pdf-interaction-') as tmp:
         if gi.returncode == 0:
-            for rotation in [0,90,180,270]: check(Path(tmp), True, rotation)
+            for rotation in [0,90,180,270]:
+                check(Path(tmp), True, rotation, slow_raster=rotation == 0 and bool(shutil.which('pdftoppm')))
             for rotation in [0,90]: check(Path(tmp), True, rotation, crop=True)
         else: print('SKIP exact PDF geometry: optional Poppler GI unavailable')
         check(Path(tmp), False)

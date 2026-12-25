@@ -426,6 +426,16 @@ impl Text {
         }
         self.prepare_visible(path);
     }
+    // Search can return word boxes before the first raster has created a
+    // viewport. Vim needs the optional character layer for that page too.
+    fn provisional_cursor(&self) -> Option<u32> {
+        let page = self.cursor?.page;
+        self.cache
+            .get(&page)?
+            .as_ref()
+            .is_ok_and(|t| !t.interactive)
+            .then_some(page)
+    }
     pub fn prepare_visible(&mut self, path: &Path) {
         // A released pointer can belong to a page whose text is still loading.
         // Keep the original page and geometry even if the viewport moves meanwhile.
@@ -437,6 +447,7 @@ impl Text {
             .pending_mark
             .map(|(page, _)| page)
             .into_iter()
+            .chain(self.provisional_cursor())
             .chain(pending)
             .chain(self.views.iter().map(|v| v.page));
         if self
@@ -1364,7 +1375,7 @@ impl Text {
         if !self.enabled || area.is_empty() {
             return false;
         }
-        let label = if self.job.is_some() || (self.busy() && self.cursor.is_none()) {
+        let label = if self.busy() || self.provisional_cursor().is_some() {
             "Loading text layer…"
         } else if self.cursor.is_none() {
             "No text at this position"
