@@ -903,15 +903,21 @@ impl Shelf {
                 let saved = match session.with_token(|api, t| api.save_move(t, &base, &change)) {
                     Ok(saved) => saved,
                     Err(e) => {
-                        crate::offline::queue_if_current(&path, &base, change)?;
+                        crate::offline::queue_if_current(&path, &base, change, true)?;
                         return Err(e);
                     }
                 };
                 if saved {
                     match session.with_token(|api, t| api.progress(t, base.file_id)) {
                         Ok(current) => crate::offline::advance(&path, &base, current)?,
-                        Err(_) => crate::offline::queue_if_current(&path, &base, change.clone())?,
+                        Err(_) => {
+                            crate::offline::queue_if_current(&path, &base, change.clone(), true)?
+                        }
                     }
+                } else {
+                    // Closing before the live debounce expires can be the first time
+                    // we learn of a conflict. Keep both positions for the usual choice.
+                    crate::offline::queue_if_current(&path, &base, change.clone(), false)?;
                 }
                 Ok(Loaded::Moved {
                     saved,

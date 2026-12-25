@@ -144,12 +144,15 @@ pub fn advance(book: &Path, base: &Progress, current: Progress) -> io::Result<()
     Ok(())
 }
 
-pub fn queue_if_current(book: &Path, base: &Progress, change: Move) -> io::Result<()> {
+pub fn queue_if_current(book: &Path, base: &Progress, change: Move, retry: bool) -> io::Result<()> {
     if let Some(copy) = Copy::open(book)?
         && copy.base == *base
         && copy.pending.is_none()
     {
-        copy.queue(book, change)?;
+        copy.save_pending(book, change)?;
+        if retry {
+            reconnect::wake();
+        }
     }
     Ok(())
 }
@@ -211,6 +214,11 @@ impl Copy {
         write(&path, &self)
     }
     pub fn queue(self, path: &Path, m: Move) -> io::Result<()> {
+        self.save_pending(path, m)?;
+        reconnect::wake();
+        Ok(())
+    }
+    fn save_pending(self, path: &Path, m: Move) -> io::Result<()> {
         let _lock = lock(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
         let meta = sidecar(path);
         let Some(mut current) = load(&meta)? else {
@@ -230,9 +238,7 @@ impl Copy {
             ));
         }
         current.pending = Some(m);
-        write(&meta, &current)?;
-        reconnect::wake();
-        Ok(())
+        write(&meta, &current)
     }
 }
 /// The connected reader saves a file position here even before the download

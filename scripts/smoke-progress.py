@@ -32,9 +32,28 @@ def run(name,f):
         f.progress[302]['updatedAt']='2026-11-07T11:00:00.000Z'
         t.keys('Space', 'o');t.see('Sections:');t.keys('Home','Enter');t.wait('первая глава',lambda x:x.strip().startswith(s.FB2_MARK));t.keys('Space', 'q');t.see('Another device updated')
         assert f.saved==[302] and f.progress[302]['updatedAt'].endswith('11:00:00.000Z')
+        # A quick exit must retain the unsent move even when the guarded PUT was refused.
+        sidecar, = (Path(name) / ".local/share/botui/downloads").glob(".*.fb2.json")
+        conflict = json.loads(sidecar.read_text())
+        assert conflict["pending"]["target"]["Text"] != f.progress[302]["text"]["cfi"]
+        assert conflict["base"]["updatedAt"] != f.progress[302]["updatedAt"]
+        copy, = sidecar.parent.glob("*.fb2")
+        offline = s.Terminal(Path(name), s.ROOT / "target/debug/botui", args=[str(copy)])
+        try:
+            offline.wait("Offline resumes the unsent move", lambda x: x.strip().startswith(s.FB2_MARK))
+        finally:
+            offline.run("kill-server", required=False)
+        t.click("FB2", s.formats(t))
+        t.see("Use offline position")
+        t.keys("Escape")
+        s.formats(t)
+        assert json.loads(sidecar.read_text()) == conflict and f.saved == [302]
         # An unsupported web position is never replaced by a local fraction.
         f.progress[302]['text']['cfi']='epubcfi(/6/999!/4/2/1:0)'
-        t.click('FB2',s.formats(t));t.see(s.FB2_MARK);t.keys('Space', 'o');t.see('Sections:');t.keys('End','Enter')
+        t.click('FB2',s.formats(t))
+        t.click("Use BookOrbit position", t.see("Use BookOrbit position"))
+        t.see(s.FB2_MARK);t.keys('Space', 'o');t.see('Sections:');t.keys('End','Enter')
+        assert json.loads(sidecar.read_text())["pending"] is None
         t.wait('переход без синхронизации',lambda x:x.strip().startswith('Обратный рейс'));t.keys('Space', 'q')
         t.see('could not be located');assert f.saved==[302]
         # Closing the reader and immediately leaving the shelf must finish its pending save.
