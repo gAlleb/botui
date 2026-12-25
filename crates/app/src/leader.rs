@@ -391,6 +391,18 @@ pub fn help(context: Context) -> Vec<(String, String)> {
 mod tests {
     use super::*;
     #[test]
+    fn bookmark_list_shortcut_in_duplicate_warning_opens_the_list() {
+        let mut leader = Leader::new();
+        let press = |c| Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        for key in [' ', 'b'] {
+            assert_eq!(leader.input(&press(key), Context::Text), Some(None));
+        }
+        assert_eq!(
+            leader.input(&press('l'), Context::Text),
+            Some(Some(Command::Key(KeyCode::Char('G'))))
+        );
+    }
+    #[test]
     fn submenu_back_keeps_root_open_without_dispatching_quit() {
         for context in [Context::Text, Context::Pdf] {
             for back in [KeyCode::Char('q'), KeyCode::Esc, KeyCode::Backspace] {

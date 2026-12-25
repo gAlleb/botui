@@ -67,7 +67,7 @@ impl ServerMarks {
             let id = bookmark.id;
             if matches.next().is_some() {
                 return Err(
-                    "Several bookmarks share this position. Press G and select the one to delete."
+                    "Several bookmarks share this position. Press Space b l and select the one to delete."
                         .into(),
                 );
             }
