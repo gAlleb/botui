@@ -248,6 +248,7 @@ with tempfile.TemporaryDirectory() as name, shelf.Fixture(False) as server:
         shelf.login(term, url)
         assert server.progress[301]["text"]["cfi"] == pending["target"]["Text"]
         term.keys("Enter")
+        term.see("Harbor Press")
         term.click("EPUB", shelf.formats(term))
         term.wait("BookOrbit resumes chapter seven", lambda f: f.strip().startswith("Chapter 7"))
         term.keys("Space", "q"); shelf.formats(term)
@@ -291,6 +292,7 @@ with tempfile.TemporaryDirectory() as name, shelf.Fixture(False) as server:
         before = len(server.saved)
         term.keys("b"); term.see("Continue reading"); term.keys("1")
         shelf.all_books(term); term.keys("Enter")
+        term.see("Harbor Press")
         term.click("EPUB", shelf.formats(term)); term.see("Use offline position")
         term.keys("Escape"); shelf.formats(term)
         assert len(server.saved) == before and json.loads(meta.read_text())["pending"] == local_move
@@ -318,11 +320,17 @@ with tempfile.TemporaryDirectory() as name, shelf.Fixture(False) as server:
         assert len(updated) == len(epub.read_bytes())
         server.files[301] = ("epub", "application/epub+zip", updated)
         server.revision = "2"
+        # Read is clickable before the asynchronous card metadata has arrived.
+        server.details_ready.clear()
         term.keys("b"); term.see("Continue reading"); term.keys("1")
         shelf.all_books(term); term.keys("Enter")
-        term.see("Harbor Press")
-        term.click("EPUB", shelf.formats(term))
-        term.wait("Updated edition resumes at chapter eight", lambda f: f.strip().startswith("Chapter 8") and "shore" in f)
+        try:
+            card = shelf.formats(term)
+            assert "Harbor Press" not in card
+            term.click("EPUB", card)
+            term.wait("Updated edition resumes at chapter eight", lambda f: f.strip().startswith("Chapter 8") and "shore" in f)
+        finally:
+            server.details_ready.set()
         chapter_eight = dict(server.progress[301])
         saves = len(server.saved)
         jump(term, 9)

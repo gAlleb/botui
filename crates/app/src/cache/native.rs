@@ -167,7 +167,11 @@ impl Request<'_> {
             let bind_version = edition.content_version.is_none()
                 && self.version.is_some()
                 && edition.etag.is_some();
-            if !self.check_update && !changed && !bind_version {
+            // Read is already available while the card is loading. Equal file sizes
+            // cannot prove that the cached bytes are still the current revision.
+            let missing_version = self.version.is_none()
+                && (edition.content_version.is_some() || edition.etag.is_some());
+            if !self.check_update && !changed && !bind_version && !missing_version {
                 return Ok(path.clone());
             }
         }

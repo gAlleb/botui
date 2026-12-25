@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Check a cached BookOrbit edition when Read is pressed before the book card finishes loading, including updates that keep the same file size.
 - Resume a downloaded edition after reading it through BookOrbit with `botui --resume`. Saving a copy in advance does not count as reading.
 - Continue syncing other offline positions when one BookOrbit edition is missing, inaccessible or has a damaged local record.
 - Keep offline moves when the first BookOrbit download cannot retrieve progress. Show a warning and let the reader choose a position before uploading it.
