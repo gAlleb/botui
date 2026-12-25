@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preserve comments and custom TOML fields in other OPDS and dictionary profiles when editing a connection.
 - Keep BookOrbit notes, highlights and deletions separate for each account and edition, including downloaded copies. Older notes without an unambiguous owner stay local.
 
 ## 0.1.35 — 2026-12-11
