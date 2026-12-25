@@ -167,6 +167,12 @@ def check_large_text_layer(root):
     wrapper.write_text(f"""#!{sys.executable}
 import subprocess
 import sys
+import time
+from pathlib import Path
+if '-bbox-layout' in sys.argv and '-f' in sys.argv and sys.argv[sys.argv.index('-f') + 1] == '127':
+    Path('pending-geometry').touch()
+    while not Path('release-geometry').exists():
+        time.sleep(.01)
 data = subprocess.check_output([{pdftotext!r}, *sys.argv[1:]])
 if '-bbox-layout' in sys.argv and len(data) > 4096:
     sys.exit('word boxes exceed the test limit')
@@ -178,6 +184,11 @@ sys.stdout.buffer.write(data)
     try:
         t.see('1 / 130')
         t.keys('Space', 'f'); t.see('Find in text layer'); t.type('agni'); t.keys('Enter')
+        t.wait('Refining the first match', lambda _: (d/'pending-geometry').exists())
+        t.keys('F1')
+        t.see('Keyboard shortcuts')
+        (d/'release-geometry').touch()
+        t.keys('Escape')
         t.see('Match 1 / 2'); t.see('127 / 130')
         t.keys('F5'); frame = t.see('Search results')
         assert 'Agni first entry' in frame and 'Agni second entry' in frame, frame

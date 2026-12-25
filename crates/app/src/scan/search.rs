@@ -2,7 +2,7 @@ use crate::{
     AppTerminal, prompt,
     shelf::background::{Ticket, Worker},
 };
-use botui_fixed::{PageMatch, TextLayer};
+use botui_fixed::{PageMatch, TextLayer, text::PageText};
 use botui_formats::FileKind;
 use std::{
     io,
@@ -12,8 +12,35 @@ use std::{
 
 type Reply = io::Result<(Arc<TextLayer>, String, Vec<PageMatch>)>;
 
+#[derive(Clone, Copy)]
+enum Pick {
+    Initial {
+        at: (u32, usize),
+        forward: bool,
+    },
+    Step {
+        current: u32,
+        origin: Option<(u32, usize)>,
+        forward: bool,
+    },
+    Result {
+        page: u32,
+        ordinal: usize,
+    },
+}
+
+struct Loading {
+    page: u32,
+    pick: Pick,
+    ticket: Ticket<Option<Arc<PageText>>>,
+}
+
 #[derive(Default)]
 pub(super) struct Search {
+    worker: Option<Worker>,
+    loading: Option<Loading>,
+    prepared: Option<(u32, Option<Arc<PageText>>)>,
+    queued: std::collections::VecDeque<bool>,
     layer: Option<Arc<TextLayer>>,
     job: Option<Ticket<Reply>>,
     hits: Vec<PageMatch>,
@@ -25,6 +52,9 @@ pub(super) struct Search {
 
 impl Search {
     pub fn start(&mut self, worker: &Worker, path: &Path, kind: FileKind, query: String) {
+        self.loading = None;
+        self.queued.clear();
+        self.prepared = None;
         self.query = query.clone();
         self.hits.clear();
         self.selected = None;
@@ -40,7 +70,7 @@ impl Search {
         }));
     }
     pub fn busy(&self) -> bool {
-        self.job.is_some()
+        self.job.is_some() || self.loading.is_some() || !self.queued.is_empty()
     }
     pub fn poll(
         &mut self,
@@ -48,31 +78,45 @@ impl Search {
         origin: Option<(u32, usize)>,
         forward: bool,
     ) -> Option<io::Result<Option<u32>>> {
-        let response = match self.job.as_ref()?.receiver.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Err(io::Error::other("Search interrupted")),
-        };
-        self.job = None;
-        Some(response.map(|(layer, query, hits)| {
+        let pick = if let Some(loading) = &self.loading {
+            let shown = match loading.ticket.receiver.try_recv() {
+                Ok(page) => page,
+                Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Disconnected) => {
+                    self.loading = None;
+                    return Some(Err(io::Error::other("Search interrupted")));
+                }
+            };
+            let pick = loading.pick;
+            self.prepared = Some((loading.page, shown));
+            self.loading = None;
+            pick
+        } else if let Some(job) = &self.job {
+            let response = match job.receiver.try_recv() {
+                Ok(result) => result,
+                Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Disconnected) => Err(io::Error::other("Search interrupted")),
+            };
+            self.job = None;
+            let (layer, query, hits) = match response {
+                Ok(result) => result,
+                Err(e) => return Some(Err(e)),
+            };
             self.layer = Some(layer);
             self.searched = query;
             self.hits = hits;
             self.selected = None;
             let at = origin.unwrap_or((current, if forward { 0 } else { usize::MAX }));
-            self.refine(at.0);
-            self.pick(|s| {
-                let count = s.hits.len();
-                (count > 0).then(|| {
-                    if forward {
-                        s.hits.partition_point(|h| (h.page, h.bytes.start) < at) % count
-                    } else {
-                        (s.hits.partition_point(|h| (h.page, h.bytes.start) <= at) + count - 1)
-                            % count
-                    }
-                })
-            })
-        }))
+            Pick::Initial { at, forward }
+        } else {
+            Pick::Step {
+                current,
+                origin,
+                forward: self.queued.pop_front()?,
+            }
+        };
+        let page = self.pick(pick);
+        self.loading.is_none().then_some(Ok(page))
     }
     pub fn step(
         &mut self,
@@ -80,51 +124,117 @@ impl Search {
         origin: Option<(u32, usize)>,
         forward: bool,
     ) -> Option<u32> {
-        if let Some((page, _)) = origin {
-            self.refine(page);
+        if self.busy() {
+            self.queued.push_back(forward);
+            return None;
         }
-        self.pick(|s| {
-            let count = s.hits.len();
-            if count == 0 {
-                return None;
-            }
-            Some(if let Some(at) = origin {
-                if forward {
-                    s.hits.partition_point(|h| (h.page, h.bytes.start) <= at) % count
-                } else {
-                    (s.hits.partition_point(|h| (h.page, h.bytes.start) < at) + count - 1) % count
-                }
-            } else if let Some(i) = s.selected.filter(|i| s.hits[*i].page == current) {
-                (i + if forward { 1 } else { count - 1 }) % count
-            } else if forward {
-                s.hits.partition_point(|h| h.page < current) % count
-            } else {
-                (s.hits.partition_point(|h| h.page <= current) + count - 1) % count
-            })
+        self.pick(Pick::Step {
+            current,
+            origin,
+            forward,
         })
     }
-    /// Select a match whose bytes address the page text shown on screen. A
-    /// plain-text match is replaced by its page's exact matches, then chosen again.
-    fn pick(&mut self, choose: impl Fn(&Self) -> Option<usize>) -> Option<u32> {
+    fn index(&self, pick: Pick) -> Option<usize> {
+        let count = self.hits.len();
+        if count == 0 {
+            return None;
+        }
+        Some(match pick {
+            Pick::Initial { at, forward } => {
+                if forward {
+                    self.hits.partition_point(|h| (h.page, h.bytes.start) < at) % count
+                } else {
+                    (self.hits.partition_point(|h| (h.page, h.bytes.start) <= at) + count - 1)
+                        % count
+                }
+            }
+            Pick::Step {
+                current,
+                origin,
+                forward,
+            } => {
+                if let Some(at) = origin {
+                    if forward {
+                        self.hits.partition_point(|h| (h.page, h.bytes.start) <= at) % count
+                    } else {
+                        (self.hits.partition_point(|h| (h.page, h.bytes.start) < at) + count - 1)
+                            % count
+                    }
+                } else if let Some(i) = self.selected.filter(|i| self.hits[*i].page == current) {
+                    (i + if forward { 1 } else { count - 1 }) % count
+                } else if forward {
+                    self.hits.partition_point(|h| h.page < current) % count
+                } else {
+                    (self.hits.partition_point(|h| h.page <= current) + count - 1) % count
+                }
+            }
+            Pick::Result { page, ordinal } => {
+                let first = self.hits.partition_point(|h| h.page < page);
+                let end = self.hits.partition_point(|h| h.page <= page);
+                if first < end {
+                    first + ordinal.min(end - first - 1)
+                } else {
+                    first % count
+                }
+            }
+        })
+    }
+    // A pick may first need the origin's exact byte offsets, then the
+    // destination's. Resume the same decision when each page becomes ready.
+    fn pick(&mut self, pick: Pick) -> Option<u32> {
+        if let Pick::Initial { at: (page, _), .. }
+        | Pick::Step {
+            origin: Some((page, _)),
+            ..
+        } = pick
+        {
+            let first = self.hits.partition_point(|h| h.page < page);
+            if self
+                .hits
+                .get(first)
+                .is_some_and(|h| h.page == page && !h.exact)
+            {
+                self.prepare(page, pick)?;
+                self.refine(page);
+            }
+        }
         loop {
-            let i = choose(self)?;
+            let i = self.index(pick)?;
+            let page = self.hits[i].page;
+            self.prepare(page, pick)?;
             if self.hits[i].exact {
                 self.selected = Some(i);
-                return Some(self.hits[i].page);
+                return Some(page);
             }
-            self.refine(self.hits[i].page);
+            self.refine(page);
         }
     }
-    fn refine(&mut self, page: u32) {
+    fn prepare(&mut self, page: u32, pick: Pick) -> Option<()> {
+        if self.prepared.as_ref().is_some_and(|(n, _)| *n == page) {
+            return Some(());
+        }
         let Some(layer) = &self.layer else {
-            return;
+            return Some(());
         };
+        if let Some(shown) = layer.cached_page(page) {
+            self.prepared = Some((page, shown));
+            return Some(());
+        }
+        let layer = layer.clone();
+        let worker = self.worker.get_or_insert_with(Worker::new);
+        self.loading = Some(Loading {
+            page,
+            pick,
+            ticket: worker.start(move |cancel| layer.load_page(page, cancel)),
+        });
+        None
+    }
+    fn refine(&mut self, page: u32) {
+        let Some(layer) = &self.layer else { return };
         let first = self.hits.partition_point(|h| h.page < page);
         let end = self.hits.partition_point(|h| h.page <= page);
-        if self.hits[first..end].iter().all(|h| h.exact) {
-            return;
-        }
-        let exact = layer.refine(page, &self.searched);
+        let shown = self.prepared.as_ref().and_then(|(_, p)| p.as_deref());
+        let exact = layer.refine_loaded(page, &self.searched, shown);
         let count = exact.len();
         self.hits.splice(first..end, exact);
         self.selected = match self.selected {
@@ -135,8 +245,9 @@ impl Search {
     }
     pub fn reveal(&self, text: &mut super::text::Text) -> Option<botui_store::PdfRegion> {
         let hit = self.hits.get(self.selected?)?;
-        let page = self.layer.as_ref()?.page(hit.page)?;
-        text.show_search(hit, &page)
+        let (page, shown) = self.prepared.as_ref()?;
+        debug_assert_eq!(*page, hit.page);
+        text.show_search(hit, shown.as_deref()?)
     }
     pub fn status(&self) -> String {
         if self.hits.is_empty() {
@@ -164,15 +275,9 @@ impl Search {
         // Keep the chosen occurrence of its page once that page is refined.
         let page = self.hits[picked].page;
         let ordinal = picked - self.hits.partition_point(|h| h.page < page);
-        Ok(self.pick(|s| {
-            let first = s.hits.partition_point(|h| h.page < page);
-            let end = s.hits.partition_point(|h| h.page <= page);
-            if first < end {
-                Some(first + ordinal.min(end - first - 1))
-            } else {
-                (!s.hits.is_empty()).then(|| first % s.hits.len())
-            }
-        }))
+        self.loading = None;
+        self.queued.clear();
+        Ok(self.pick(Pick::Result { page, ordinal }))
     }
 }
 
@@ -207,6 +312,41 @@ mod tests {
         assert_eq!(search.step(1, Some((1, 30)), false), Some(1));
         assert_eq!(search.selected, Some(1));
         assert!(!search.status().contains("N next"));
+    }
+
+    #[test]
+    fn a_repeated_next_key_waits_for_the_pending_destination() {
+        let worker = Worker::new();
+        let mut search = Search {
+            hits: [1, 2, 3]
+                .map(|page| PageMatch {
+                    page,
+                    bytes: 0..4,
+                    excerpt: "fire".into(),
+                    exact: true,
+                })
+                .into(),
+            selected: Some(0),
+            loading: Some(Loading {
+                page: 2,
+                pick: Pick::Step {
+                    current: 1,
+                    origin: None,
+                    forward: true,
+                },
+                ticket: worker.start(|_| None),
+            }),
+            ..Default::default()
+        };
+        assert_eq!(search.step(1, None, true), None);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while search.poll(1, None, true).is_none() {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert_eq!(search.selected, Some(1));
+        assert_eq!(search.poll(2, None, true).unwrap().unwrap(), Some(3));
+        assert!(!search.busy());
     }
 
     #[test]

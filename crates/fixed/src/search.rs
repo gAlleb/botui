@@ -151,11 +151,22 @@ impl TextLayer {
         self.pages.lock().unwrap_or_else(|e| e.into_inner())
     }
     pub fn page(&self, page: u32) -> Option<Arc<PageText>> {
+        self.load_page(page, &AtomicBool::new(false))
+    }
+    /// Outer None means that resolving this page requires a worker. A layer
+    /// without a backing PDF can answer immediately, even for a missing page.
+    pub fn cached_page(&self, page: u32) -> Option<Option<Arc<PageText>>> {
         if let Some(found) = self.cached().pages.get(&page) {
-            return Some(found.clone());
+            return Some(Some(found.clone()));
+        }
+        self.source.is_none().then_some(None)
+    }
+    pub fn load_page(&self, page: u32, cancel: &AtomicBool) -> Option<Arc<PageText>> {
+        if let Some(found) = self.cached_page(page) {
+            return found;
         }
         let path = self.source.as_ref()?;
-        let loaded = Arc::new(super::text::page_text(path, page, &AtomicBool::new(false)).ok()?);
+        let loaded = Arc::new(super::text::page_text(path, page, cancel).ok()?);
         self.cached().insert(page, loaded.clone(), GEOMETRY_BUDGET);
         Some(loaded)
     }
@@ -185,13 +196,22 @@ impl TextLayer {
     /// Exact matches on one page, from the text and word boxes it is shown with.
     /// Plain text stands in only if that page's geometry cannot be read.
     pub fn refine(&self, page: u32, query: &str) -> Vec<PageMatch> {
+        self.refine_loaded(page, query, self.page(page).as_deref())
+    }
+    /// Refine without invoking external tools again, even if the loaded page
+    /// was too large to fit in the geometry cache.
+    pub fn refine_loaded(
+        &self,
+        page: u32,
+        query: &str,
+        shown: Option<&PageText>,
+    ) -> Vec<PageMatch> {
         let query = search_query(query);
         let mut hits = Vec::new();
         if query.is_empty() {
             return hits;
         }
-        let text = self.page(page).map(|p| p.text.clone());
-        let text = text.as_deref().or_else(|| {
+        let text = shown.map(|p| p.text.as_str()).or_else(|| {
             self.plain
                 .get(page.checked_sub(1)? as usize)
                 .map(|s| s.as_str())
