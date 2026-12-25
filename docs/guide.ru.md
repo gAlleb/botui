@@ -11,7 +11,9 @@ botui                                       # выбрать источник
 botui --library "$HOME/Books"               # запомнить папку библиотеки
 botui --local                               # вернуться в неё
 botui "./examples/first-light.fb2"          # открыть файл напрямую
-botui --resume                             # продолжить последнюю незавершённую локальную книгу
+botui --resume                             # продолжить незавершённую книгу или загрузку
+botui --info book.epub                      # показать метаданные без запуска читалки
+botui --toc book.pdf                        # оглавление с номерами страниц
 botui --server https://books.example.org    # корень установки BookOrbit
 botui --opds https://books.example.org/opds
 botui --config-path                         # создать конфиг и вывести его путь

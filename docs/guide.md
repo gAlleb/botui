@@ -11,7 +11,9 @@ botui                                      # choose a source
 botui --library "$HOME/Books"              # remember a local library folder
 botui --local                              # reopen the saved folder
 botui "./examples/first-light.fb2"         # open a file directly
-botui --resume                             # continue your last unfinished local book
+botui --resume                             # continue your last unfinished book or download
+botui --info book.epub                     # print metadata without opening the reader
+botui --toc book.pdf                       # list outline entries and their pages
 botui --server https://books.example.org   # BookOrbit installation root
 botui --opds https://books.example.org/opds
 botui --config-path                        # create or locate the config file

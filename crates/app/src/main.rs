@@ -7,6 +7,7 @@ mod connection;
 mod cover;
 mod cover_viewer;
 mod diagnostic;
+mod inspect;
 mod keymap;
 mod leader;
 mod live_progress;
@@ -67,6 +68,8 @@ With no arguments, choose a book source.
 Options:
   --local [DIRECTORY]      open the local library
   --library DIRECTORY      open DIRECTORY as the local library
+  --info FILE              print title, authors, format and file size
+  --toc FILE               print the numbered outline (page numbers for PDF and DjVu)
   --resume                 reopen the last unfinished local book or download
   --server URL             open a BookOrbit server
   --opds URL               open an OPDS catalog
@@ -152,6 +155,7 @@ enum Start {
     Local(Option<PathBuf>),
     File(PathBuf),
     Resume,
+    Inspect(PathBuf, bool),
     SyncTex(String, PathBuf),
     Help,
     Version,
@@ -165,6 +169,10 @@ fn arguments() -> Result<Start> {
     let start = match args.next() {
         None => Start::Shelf(None),
         Some(v) if v == "--resume" => Start::Resume,
+        Some(v) if v == "--info" || v == "--toc" => Start::Inspect(
+            args.next().map(PathBuf::from).ok_or("Supply a book file")?,
+            v == "--toc",
+        ),
         Some(v) if v == "--synctex-forward" => Start::SyncTex(
             args.next()
                 .and_then(|v| v.into_string().ok())
@@ -578,6 +586,9 @@ fn run() -> Result<()> {
     }
     if let Start::SyncTex(position, pdf) = &start {
         return Ok(synctex::forward(position, pdf)?);
+    }
+    if let Start::Inspect(path, toc) = &start {
+        return inspect::print(path, *toc, io::stdout().lock());
     }
     settings::Settings::initialize()?;
     if let Start::CheckBookmarks(title) = &start {
