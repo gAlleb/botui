@@ -180,6 +180,24 @@ pub struct OutlineEntry {
     pub depth: usize,
 }
 
+// djvused "ls" lists the page number, type, byte count and identifier,
+// optionally followed by a filename or title. Identifiers can contain spaces.
+fn djvu_page_ids(listing: &str) -> std::collections::BTreeMap<String, u32> {
+    listing
+        .lines()
+        .filter_map(|line| {
+            let (page, rest) = line.trim_start().split_once(char::is_whitespace)?;
+            let (kind, rest) = rest.trim_start().split_once(char::is_whitespace)?;
+            if kind != "P" {
+                return None;
+            }
+            let (_, rest) = rest.trim_start().split_once(char::is_whitespace)?;
+            let id = rest.trim_start().split(" T=").next()?.split(" F=").next()?;
+            Some((id.to_owned(), page.parse().ok()?))
+        })
+        .collect()
+}
+
 pub fn outline(path: &Path, kind: FileKind, cancel: &AtomicBool) -> io::Result<Vec<OutlineEntry>> {
     let path = path.canonicalize()?;
     match kind {
@@ -202,8 +220,9 @@ pub fn outline(path: &Path, kind: FileKind, cancel: &AtomicBool) -> io::Result<V
         }
         FileKind::Djvu => {
             let mut cmd = Command::new("djvused");
-            cmd.arg("-u").arg(path).args(["-e", "print-outline"]);
+            cmd.arg("-u").arg(&path).args(["-e", "print-outline"]);
             let bytes = output(cmd, cancel, 2 << 20)?;
+            let mut ids = None;
             // Each bookmark begins with ( "label" "#page", followed by its children.
             let mut chars = String::from_utf8_lossy(&bytes)
                 .chars()
@@ -242,11 +261,20 @@ pub fn outline(path: &Path, kind: FileKind, cancel: &AtomicBool) -> io::Result<V
                     continue;
                 }
                 let target: String = chars.by_ref().take_while(|c| *c != '"').collect();
-                if let Some(n) = target
-                    .strip_prefix('#')
-                    .and_then(|s| s.parse::<u32>().ok())
-                    .filter(|n| *n > 0)
-                {
+                let Some(target) = target.strip_prefix('#').filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                let number = target.parse::<u32>().ok().or_else(|| {
+                    ids.get_or_insert_with(|| {
+                        let mut cmd = Command::new("djvused");
+                        cmd.arg("-u").arg(&path).args(["-e", "ls"]);
+                        let bytes = output(cmd, cancel, 2 << 20).unwrap_or_default();
+                        djvu_page_ids(&String::from_utf8_lossy(&bytes))
+                    })
+                    .get(target)
+                    .copied()
+                });
+                if let Some(n) = number.filter(|n| *n > 0) {
                     entries.push(OutlineEntry {
                         page: n,
                         title: label.replace(char::is_control, " "),

@@ -31,9 +31,10 @@ with tempfile.TemporaryDirectory(prefix='botui-outline-') as d:
     # A real DjVu bookmark stream exercises hierarchy and quoted title parsing too.
     ppm = root/'one.ppm'; ppm.write_bytes(b'P6\n20 20\n255\n'+bytes([240,240,240])*400)
     one = root/'one.djvu'; subprocess.run(['c44',str(ppm),str(one)],check=True)
-    djvu = root/'nested.djvu'; subprocess.run(['djvm','-c',str(djvu),str(one),str(one),str(one)],check=True)
+    leaf = root/'leaf page.djvu'; leaf.write_bytes(one.read_bytes())
+    djvu = root/'nested.djvu'; subprocess.run(['djvm','-c',str(djvu),str(one),str(leaf),str(one)],check=True)
     outlines = root/'outline.txt'
-    outlines.write_text('(bookmarks ("RootChapter" "#1" ("ChildSection" "#1" ("LeafSection" "#2")) ("FinalChapter" "#3")))')
+    outlines.write_text('(bookmarks ("RootChapter" "#1" ("ChildSection" "#one.djvu" ("LeafSection" "#leaf page.djvu")) ("FinalChapter" "#3")))')
     subprocess.run(['djvused',str(djvu),'-s','-e',f'set-outline {outlines}'],check=True)
     for book, reopen in [(book,False),(book,True),(djvu,False),(djvu,True)]:
         term = shelf.Terminal(root, repo/'target/debug/botui', args=[str(book)])

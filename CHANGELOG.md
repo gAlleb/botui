@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Resolve DjVu outline entries addressed by a page identifier, including identifiers with spaces.
 - Open Contents with Space o in a popup when a narrow terminal cannot fit the page sidebar.
 - Allow Sixel mouse scrolling to continue through a full screen of space between pages.
 - Show the same progress in reading statistics and the page frame, including the scroll position within a PDF, DjVu or comic page.
