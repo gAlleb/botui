@@ -1307,7 +1307,7 @@ impl Reader {
                         ReflowOptions {
                             typography: options.typography(),
                             repair_printed: false,
-                            inline_images: !options.hide_inline_images,
+                            inline_images: self.pager.reflow_options().inline_images,
                             paragraph_indent: 0,
                             paragraph_spacing: None,
                             compact_spacing: true,
@@ -1820,10 +1820,11 @@ pub fn read_server(
             notices.push("BookOrbit has no exact text location. Using the local position.".into());
         }
     }
-    let prefs =
+    let mut prefs =
         crate::settings::book::BookSettings::effective_with_notice(state.as_ref(), |msg| {
             notices.push(msg.into())
         })?;
+    prefs.hide_inline_images |= at.no_images;
     if let Some(mode) = prefs.reading_layout.as_deref()
         && let Some(s) = &mut saved
         && mode != "auto"
@@ -1836,7 +1837,7 @@ pub fn read_server(
         Rect::new(0, 0, size.width, size.height),
         saved,
         path,
-        resume_anchor,
+        at.jump.or(resume_anchor),
         &prefs,
     );
     let mut annotation_sync = live
@@ -1853,7 +1854,7 @@ pub fn read_server(
         Ok(map) => reader.bindings = map,
         Err(e) => notices.push(format!("Could not read key bindings: {e}")),
     }
-    reader.dirty |= resume_anchor.is_some();
+    reader.dirty |= resume_anchor.is_some() && at.jump.is_none();
     let opened = Instant::now();
     let start = reader.pager.anchor();
     let started_finished = reader.finished;
@@ -2172,7 +2173,8 @@ pub fn read_server(
                         crate::preferences::Context::Book(state.as_ref(), kind),
                     )?;
                 }
-                let new = crate::settings::book::BookSettings::effective(state.as_ref())?;
+                let mut new = crate::settings::book::BookSettings::effective(state.as_ref())?;
+                new.hide_inline_images |= at.no_images;
                 reader.math_rendering = new.math_rendering;
                 if old.pagination_mode != new.pagination_mode {
                     reader.pager.set_pagination_mode(new.pagination_mode);

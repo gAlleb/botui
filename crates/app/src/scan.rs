@@ -143,6 +143,9 @@ pub(super) fn read_pages(
     if base.is_some_and(|p| p.percentage == 0. && p.text.cfi.is_none() && p.text.page.is_none()) {
         n = 1;
     }
+    if let Some(target) = at.jump {
+        n = target.block as u32 + 1;
+    }
     if let Some(count) = total {
         n = n.clamp(1, count);
     }
@@ -169,7 +172,7 @@ pub(super) fn read_pages(
         .map_or(0, |s| s.scan_offset);
     let fresh =
         base.is_some_and(|p| p.percentage == 0. && p.text.page.is_none() && p.text.cfi.is_none());
-    if fresh {
+    if fresh || at.jump.is_some() {
         offset = 0;
     }
     let mut finished = !fresh && saved.as_ref().is_some_and(|s| s.finished);

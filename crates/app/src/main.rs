@@ -9,6 +9,7 @@ mod cover_viewer;
 mod diagnostic;
 mod inspect;
 mod keymap;
+mod launch;
 mod leader;
 mod live_progress;
 mod live_search;
@@ -68,6 +69,9 @@ With no arguments, choose a book source.
 Options:
   --local [DIRECTORY]      open the local library
   --library DIRECTORY      open DIRECTORY as the local library
+  --page N FILE            open a physical page (starting at 1)
+  --chapter N|TITLE FILE   open a numbered contents entry or a unique title
+  --no-images FILE         hide inline images for this reading session
   --info FILE              print title, authors, format and file size
   --toc FILE               print the numbered outline (page numbers for PDF and DjVu)
   --resume                 reopen the last unfinished local book or download
@@ -154,6 +158,7 @@ enum Start {
     Opds(String),
     Local(Option<PathBuf>),
     File(PathBuf),
+    Open(PathBuf, launch::Options),
     Resume,
     Inspect(PathBuf, bool),
     SyncTex(String, PathBuf),
@@ -169,6 +174,10 @@ fn arguments() -> Result<Start> {
     let start = match args.next() {
         None => Start::Shelf(None),
         Some(v) if v == "--resume" => Start::Resume,
+        Some(v) if v == "--page" || v == "--chapter" || v == "--no-images" => {
+            let (path, options) = launch::parse(std::iter::once(v).chain(&mut args))?;
+            Start::Open(path, options)
+        }
         Some(v) if v == "--info" || v == "--toc" => Start::Inspect(
             args.next().map(PathBuf::from).ok_or("Supply a book file")?,
             v == "--toc",
@@ -231,6 +240,8 @@ fn arguments() -> Result<Start> {
 struct ReadingStart<'a> {
     server: Option<&'a botui_bookorbit::progress::Progress>,
     annotation: Option<&'a shelf::NoteId>,
+    jump: Option<botui_core::Anchor>,
+    no_images: bool,
 }
 
 fn open_book(
@@ -238,7 +249,7 @@ fn open_book(
     path: &std::path::Path,
     notices: &mut Vec<String>,
 ) -> Result<BookExit> {
-    open_local_doc(term, path, None, notices, None)
+    open_local_doc(term, path, None, notices, ReadingStart::default())
 }
 
 fn open_local_doc(
@@ -246,7 +257,7 @@ fn open_local_doc(
     path: &std::path::Path,
     document: Option<botui_core::Document>,
     notices: &mut Vec<String>,
-    annotation: Option<&shelf::NoteId>,
+    launch: ReadingStart<'_>,
 ) -> Result<BookExit> {
     let open = || -> Result<botui_core::Document> {
         match document {
@@ -260,8 +271,15 @@ fn open_local_doc(
     let base = copy.as_ref().map(offline::Copy::starting_position);
     let start = ReadingStart {
         server: base.as_ref(),
-        annotation,
+        ..launch
     };
+    let position = || {
+        crate::annotation_sync::store_for(path, None)
+            .ok()
+            .and_then(|store| store.load().ok().flatten())
+            .map(|s| (s.anchor, s.scan_offset))
+    };
+    let before = launch.jump.and_then(|_| position());
     let (change, percent, exit) =
         if let Some(kind) = botui_formats::FileKind::from_path(path).filter(|k| !k.readable()) {
             let source = if copy.is_some() {
@@ -276,6 +294,7 @@ fn open_local_doc(
             (change, Some(pct), exit)
         };
     if let Some(p) = percent
+        && (launch.jump.is_none() || position() != before)
         && let Err(e) = botui_store::HistoryEntry::record(path, p)
     {
         notices.push(e.to_string());
@@ -292,8 +311,9 @@ fn direct_book(
     doc: Option<botui_core::Document>,
     notices: &mut Vec<String>,
     resume: bool,
+    launch: ReadingStart<'_>,
 ) -> Result<()> {
-    if open_local_doc(term, path, doc, notices, None)? == BookExit::Back && !resume {
+    if open_local_doc(term, path, doc, notices, launch)? == BookExit::Back && !resume {
         let mut picker = picker::Picker::at_file(path)?;
         if browse_picker(term, notices, &mut picker)? != LibraryExit::Quit {
             bookorbit_shelf(term, None, notices)?;
@@ -499,7 +519,7 @@ fn bookorbit_shelf(
                                 notices,
                                 ReadingStart {
                                     server: base.as_ref(),
-                                    annotation: None,
+                                    ..Default::default()
                                 },
                                 scan::Source::Catalog,
                                 live.as_mut(),
@@ -513,7 +533,7 @@ fn bookorbit_shelf(
                                 notices,
                                 ReadingStart {
                                     server: base.as_ref(),
-                                    annotation: None,
+                                    ..Default::default()
                                 },
                                 shelf.bookmarks.as_mut(),
                                 live.as_mut(),
@@ -606,9 +626,10 @@ fn run() -> Result<()> {
     } else {
         start
     };
-    let path = match &start {
-        Start::File(p) => Some(p.clone()),
-        _ => None,
+    let (path, options) = match &start {
+        Start::File(p) => (Some(p.clone()), None),
+        Start::Open(p, options) => (Some(p.clone()), Some(options)),
+        _ => (None, None),
     };
     if let Some((file, kind)) = path.as_deref().and_then(|p| {
         botui_formats::FileKind::from_path(p)
@@ -619,10 +640,15 @@ fn run() -> Result<()> {
         if !metadata.is_file() {
             return Err("Expected a book file".into());
         }
+        let launch = options
+            .map(|o| o.resolve(file, None))
+            .transpose()?
+            .unwrap_or_default();
         if io::stdin().is_terminal() && io::stdout().is_terminal() {
             let (_screen, mut terminal) = Screen::enter()?;
             let mut notices = vec![];
-            direct_book(&mut terminal, file, None, &mut notices, resume)?;
+            direct_book(&mut terminal, file, None, &mut notices, resume, launch)?;
+
             drop(_screen);
             for n in notices {
                 eprintln!("botui: {n}");
@@ -642,7 +668,11 @@ fn run() -> Result<()> {
         .map(|p| {
             let doc =
                 botui_formats::open_document(&p).map_err(|e| format!("{} — {e}", p.display()))?;
-            Ok::<_, Box<dyn Error>>((p, doc))
+            let launch = options
+                .map(|o| o.resolve(&p, Some(&doc)))
+                .transpose()?
+                .unwrap_or_default();
+            Ok::<_, Box<dyn Error>>((p, doc, launch))
         })
         .transpose()?;
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
@@ -653,9 +683,14 @@ fn run() -> Result<()> {
     {
         let (_screen, mut terminal) = Screen::enter()?;
         match opened {
-            Some((path, doc)) => {
-                direct_book(&mut terminal, &path, Some(doc), &mut notices, resume)?
-            }
+            Some((path, doc, launch)) => direct_book(
+                &mut terminal,
+                &path,
+                Some(doc),
+                &mut notices,
+                resume,
+                launch,
+            )?,
             None => match start {
                 Start::Shelf(server) => bookorbit_shelf(&mut terminal, server, &mut notices)?,
                 Start::Opds(url) => {

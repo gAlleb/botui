@@ -194,9 +194,16 @@ impl Shelf {
                 return Ok(());
             };
             if let Some(path) = &passage.path {
-                if let Err(e) =
-                    crate::open_local_doc(term, path, None, notices, Some(&passage.target))
-                {
+                if let Err(e) = crate::open_local_doc(
+                    term,
+                    path,
+                    None,
+                    notices,
+                    crate::ReadingStart {
+                        annotation: Some(&passage.target),
+                        ..Default::default()
+                    },
+                ) {
                     crate::prompt::message(term, "Could not open passage", &e.to_string())?;
                 }
             } else {

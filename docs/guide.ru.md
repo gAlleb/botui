@@ -12,6 +12,9 @@ botui --library "$HOME/Books"               # запомнить папку би
 botui --local                               # вернуться в неё
 botui "./examples/first-light.fb2"          # открыть файл напрямую
 botui --resume                             # продолжить незавершённую книгу или загрузку
+botui --page 145 book.pdf                   # физическая страница PDF, DjVu или комикса
+botui --chapter 2 book.epub                 # номер из --toc или уникальное название
+botui --no-images --chapter 3 book.epub     # временно скрыть встроенные иллюстрации
 botui --info book.epub                      # показать метаданные без запуска читалки
 botui --toc book.pdf                        # оглавление с номерами страниц
 botui --server https://books.example.org    # корень установки BookOrbit
