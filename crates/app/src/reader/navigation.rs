@@ -442,7 +442,15 @@ impl Navigation {
             self.items = self
                 .hits
                 .iter()
-                .map(|hit| ContentsEntry::passage(hit.anchor, index.excerpt(hit)))
+                .map(|hit| {
+                    // Mouse hit testing counts one row per item. Keep the
+                    // surrounding Markdown paragraphs in the preview only.
+                    let mut label = index.excerpt(hit);
+                    if let Some(end) = label.find(['\n', '\r']) {
+                        label.truncate(end);
+                    }
+                    ContentsEntry::passage(hit.anchor, label)
+                })
                 .collect();
         }
         self.state =
@@ -464,6 +472,42 @@ fn current(items: &[ContentsEntry], place: Anchor) -> Option<usize> {
 mod tests {
     use super::*;
     use ratatui::{Terminal, backend::TestBackend};
+
+    #[test]
+    fn markdown_search_click_opens_the_numbered_row() {
+        use botui_core::{LayoutMode, Pager};
+        use crossterm::event::MouseEvent;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("list.md");
+        let raw = "Light alpha\n\nLight bravo\n\nLight charlie\n\nLight delta";
+        std::fs::write(&path, raw).unwrap();
+        let doc = botui_formats::open_document(&path).unwrap();
+        let pager = Pager::new(&doc, 72, 22, LayoutMode::Single);
+        let mut nav = Navigation::new(Kind::Search, &doc, Anchor::default());
+        nav.index = Some(std::rc::Rc::new(pager.search_index(&doc)));
+        nav.paste("Light");
+        let mut term = Terminal::new(TestBackend::new(80, 25)).unwrap();
+        term.draw(|f| nav.draw(f, Style::default())).unwrap();
+        for (i, label) in ["alpha", "bravo", "charlie", "delta"].iter().enumerate() {
+            let row = nav.rows.y + i as u16;
+            let text = (nav.rows.x..nav.rows.right())
+                .map(|x| term.backend().buffer()[(x, row)].symbol())
+                .collect::<String>();
+            assert_eq!(text.trim(), format!("{}  Light {label}", i + 1));
+            let edit = nav
+                .input(Event::Mouse(MouseEvent {
+                    kind: MouseEventKind::Down(MouseButton::Left),
+                    column: nav.rows.x + 5,
+                    row,
+                    modifiers: crossterm::event::KeyModifiers::NONE,
+                }))
+                .unwrap();
+            assert_eq!(
+                nav.edit(edit).unwrap().byte,
+                raw.find(&format!("Light {label}")).unwrap()
+            );
+        }
+    }
 
     #[test]
     fn moving_the_outline_cursor_keeps_the_reading_marker_in_both_palettes() {
