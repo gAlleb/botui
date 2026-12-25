@@ -1,45 +1,59 @@
 # Changelog
 
-## Unreleased
+## 0.1.36 — 2026-12-25
 
+### Reading and navigation
+
+- Save a named bookmark with `Space b m` in any reader. Browse local bookmarks with `botui --marks` or open one with `botui --mark NAME`.
+- Copy one Markdown citation with `C` in Highlights & notes and return to it with `botui --open LINK`. Links are local to the profile and check the edition.
+- Print book metadata with `--info FILE` or the numbered contents with `--toc FILE` without opening the reader.
+- Open a specific page or chapter with `--page` and `--chapter`, and temporarily hide inline illustrations with `--no-images`.
+- Assign a key to a Space command or `nop` per mode. Reload bindings with `Space K` and check active shortcuts and conflicts in `F1`.
+- Read a saved comment at the cursor or selection with `Space a r` in text books and PDFs without entering edit mode.
+- Open Contents with `Space o` in a popup when a narrow terminal cannot fit the page sidebar.
+- Point the duplicate bookmark warning to `Space b l`, the shortcut for choosing a bookmark.
+
+### BookOrbit and offline reading
+
+- Keep BookOrbit notes, highlights and deletions separate for each account and edition, including downloaded copies. Older notes without an unambiguous owner stay local.
+- Show the number of acknowledged annotations in `Space a s` and jump to a local, pending or unconfirmed mark from its status row.
+- Resume a downloaded edition after reading it through BookOrbit with `botui --resume`. Saving a copy in advance does not count as reading.
+- Return previously finished books to Currently reading and `--resume` when you go back to an earlier passage or page.
+- Keep the last reading position for offline use and offer both positions when another device updates BookOrbit just before the reader closes.
+- Keep offline moves when the first BookOrbit download cannot retrieve progress. Show a warning and let the reader choose a position before uploading it.
+- Continue syncing other offline positions when one BookOrbit edition is missing, inaccessible or has a damaged local record.
+- Check a cached BookOrbit edition when Read is pressed before the book card finishes loading, including updates that keep the same file size.
+- Sync EPUB and FB2 highlights ending at a formatting boundary before a space with BookOrbit.
 - Accept BookOrbit comment updates on exact EPUB selections that cross CSS-hidden text. Check the visible quote in the same chapter when source text differs.
-- Save a named bookmark with Space b m in any reader. Browse local bookmarks with `botui --marks` or open one with `botui --mark NAME`.
+
+### EPUB, FB2 and Markdown
+
 - Prepare up to two display formulas on the next page or spread after the visible frame is ready. Visible equations take priority.
-- Copy one Markdown citation with C in Highlights & notes and return to it with `botui --open LINK`. Links are local to the profile and check the edition.
-- Assign a key to a Space command or `nop` per mode. Reload bindings with `Space K` and check active shortcuts and conflicts in F1.
-- Read a saved comment at the cursor or selection with Space a r in text books and PDFs without entering edit mode.
-- Select, copy and highlight entire words rejoined across printed lines, including styled FB2 text.
-- Load precise character positions for the PDF search cursor even while the first page image is still rendering.
-- Show the number of acknowledged annotations in Space a s and jump to a local, pending or unconfirmed mark from its status row.
 - Exclude CSS-hidden EPUB text from search, previews, copy, notes and lookup while preserving original passage locations.
+- Select, copy and highlight entire words rejoined across printed lines, including styled FB2 text.
+- Keep FB2 table cells searchable and selectable across line wraps and narrow layouts.
+- Make FB2 footnote numbers clickable at the actual link, even when the paragraph repeats the same digits.
+- Make paragraph jumps in long Markdown files use a precomputed index in both views.
+- Match and copy spaces at Markdown soft breaks and table cell boundaries without joining unrelated words.
+- Keep Markdown search results on one row so a mouse click opens the numbered match.
+
+### PDF, DjVu and comics
+
 - Keep the reader responsive while PDF search fetches the exact position of a match, including jumps from the results list.
+- Load precise character positions for the PDF search cursor even while the first page image is still rendering.
 - Keep precise text selection and links aligned with PDF pages whose CropBox differs from the MediaBox, including rotated pages.
-- Open a specific page or chapter with --page and --chapter, and temporarily hide inline illustrations with --no-images.
-- Print book metadata with --info FILE or the numbered contents with --toc FILE without opening the reader.
-- Restore the PDF text cursor to the saved character when jumping to a Vim mark, even after its page leaves the cache.
 - Keep PDF search results, links, notes and SyncTeX targets visible when scrolling with space between pages.
-- Copy the body of a page note with Y in the PDF annotations list and keep the list open on clipboard errors.
+- Restore the PDF text cursor to the saved character when jumping to a Vim mark, even after its page leaves the cache.
+- Copy the body of a page note with `Y` in the PDF annotations list and keep the list open on clipboard errors.
 - Resolve DjVu outline entries addressed by a page identifier, including identifiers with spaces.
-- Open Contents with Space o in a popup when a narrow terminal cannot fit the page sidebar.
 - Allow Sixel mouse scrolling to continue through a full screen of space between pages.
 - Show the same progress in reading statistics and the page frame, including the scroll position within a PDF, DjVu or comic page.
-- Match and copy spaces at Markdown soft breaks and table cell boundaries without joining unrelated words.
-- Make paragraph jumps in long Markdown files use a precomputed index in both views.
-- Keep FB2 table cells searchable and selectable across line wraps and narrow layouts.
-- Keep Markdown search results on one row so a mouse click opens the numbered match.
-- Make FB2 footnote numbers clickable at the actual link, even when the paragraph repeats the same digits.
-- Sync EPUB and FB2 highlights ending at a formatting boundary before a space with BookOrbit.
-- Return previously finished books to Currently reading and `--resume` when you go back to an earlier passage or page.
-- Check a cached BookOrbit edition when Read is pressed before the book card finishes loading, including updates that keep the same file size.
-- Resume a downloaded edition after reading it through BookOrbit with `botui --resume`. Saving a copy in advance does not count as reading.
-- Continue syncing other offline positions when one BookOrbit edition is missing, inaccessible or has a damaged local record.
-- Keep offline moves when the first BookOrbit download cannot retrieve progress. Show a warning and let the reader choose a position before uploading it.
-- Keep the last reading position for offline use and offer both positions when another device updates BookOrbit just before the reader closes.
-- Point the duplicate bookmark warning to Space b l, the shortcut for choosing a bookmark.
+
+### Catalogs and settings
+
 - List borrow-only and indirect acquisitions in OPDS 1 without offering an unusable direct download.
 - Check the OPDS address before saving a connection. HTTP remains available on loopback hosts.
 - Preserve comments and custom TOML fields in other OPDS and dictionary profiles when editing a connection.
-- Keep BookOrbit notes, highlights and deletions separate for each account and edition, including downloaded copies. Older notes without an unambiguous owner stay local.
 
 ## 0.1.35 — 2026-12-11
 
