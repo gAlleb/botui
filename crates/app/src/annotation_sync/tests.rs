@@ -90,7 +90,7 @@ fn fixture() -> (tempfile::TempDir, LocalState, Mapper, Server) {
     (
         dir,
         store,
-        Mapper::Text(Arc::new(document())),
+        Mapper::Text(Arc::new(document()), None),
         Server::default(),
     )
 }
@@ -574,7 +574,7 @@ fn syncs_epub_ranges_across_blocks_in_one_document_and_explains_other_ranges() {
             )
             .unwrap();
     }
-    let mut mapper = Mapper::Text(Arc::new(doc));
+    let mut mapper = Mapper::Text(Arc::new(doc), None);
     let before = store.notes().unwrap();
     let report = sync(&store, &mut mapper, &server);
     assert_eq!(

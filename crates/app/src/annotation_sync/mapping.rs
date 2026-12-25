@@ -28,7 +28,7 @@ impl LocalOnly {
 }
 
 pub enum Mapper {
-    Text(Arc<Document>),
+    Text(Arc<Document>, Option<botui_core::QuoteLayout>),
     Pdf {
         path: PathBuf,
         pages: BTreeMap<u32, botui_fixed::text::PageText>,
@@ -102,7 +102,7 @@ impl Mapper {
             note: (!note.body.trim().is_empty()).then(|| note.body.clone()),
         };
         match self {
-            Self::Text(doc) => {
+            Self::Text(doc, _) => {
                 new.cfi = Some(if let Some(range) = note.range() {
                     doc.try_range_cfi(range).map_err(|reason| match reason {
                         RangeCfiError::NoExactLocation => LocalOnly::NoExactLocation,
@@ -172,10 +172,15 @@ impl Mapper {
             return None;
         }
         let (range, at, regions) = match self {
-            Self::Text(doc) => {
+            Self::Text(doc, layout) => {
                 let cfi = remote.cfi.as_deref()?;
                 if let Some(range) = doc.resolve_range_cfi(cfi) {
-                    if !same_text(&doc.text_range(range), &remote.text) {
+                    if !same_text(&doc.text_range(range), &remote.text)
+                        && !layout
+                            .as_ref()
+                            .and_then(|l| l.text_range(doc, range))
+                            .is_some_and(|s| !s.trim().is_empty() && same_text(&s, &remote.text))
+                    {
                         return None;
                     }
                     (Some(range), range.start, vec![])

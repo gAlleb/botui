@@ -37,7 +37,41 @@ pub struct TextCell {
     pub source: TextRange,
 }
 
+/// Geometry and shared reflow resources for checking an exact EPUB passage on
+/// a background worker. This holds no rendered pages or live cursor state.
+pub struct QuoteLayout {
+    book: std::sync::Arc<super::BookLayout>,
+    layout: super::Layout,
+}
+
+impl QuoteLayout {
+    /// Only reflow the chapter containing the supplied range. Never look for
+    /// similar text elsewhere in the book when a quote fails verification.
+    pub fn text_range(&self, doc: &Document, range: TextRange) -> Option<String> {
+        let (&start, chapter) = doc.styled.range(..=range.start.block).next_back()?;
+        if range.end.block >= chapter.end || chapter.end > self.book.printed.len() {
+            return None;
+        }
+        let lines = self.book.lines(doc, self.layout, start..chapter.end);
+        let pager = Pager::from_lines(
+            doc,
+            self.layout,
+            self.book.clone(),
+            super::PaginationMode::Chapter,
+            lines,
+        );
+        Some(pager.text_range(doc, range))
+    }
+}
+
 impl Pager {
+    pub fn quote_layout(&self) -> QuoteLayout {
+        QuoteLayout {
+            book: self.book.clone(),
+            layout: self.layout,
+        }
+    }
+
     /// Quote the visible passage without changing its underlying CFI range.
     pub fn text_range(&self, doc: &Document, range: TextRange) -> String {
         self.selected_text(doc, range, false)

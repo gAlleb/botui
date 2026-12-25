@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Accept BookOrbit comment updates on exact EPUB selections that cross CSS-hidden text. Check the visible quote in the same chapter when source text differs.
 - Save a named bookmark with Space b m in any reader. Browse local bookmarks with `botui --marks` or open one with `botui --mark NAME`.
 - Prepare up to two display formulas on the next page or spread after the visible frame is ready. Visible equations take priority.
 - Copy one Markdown citation with C in Highlights & notes and return to it with `botui --open LINK`. Links are local to the profile and check the edition.

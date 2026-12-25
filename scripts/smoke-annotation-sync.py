@@ -60,7 +60,7 @@ def sync_now(t):
 with tempfile.TemporaryDirectory(prefix='botui-annotation-sync-') as temp,s.Fixture(False) as server:
     tmp=Path(temp);server.RequestHandlerClass=Handler;server.annotations=[];server.next_id=0;server.offline=False;server.annotation_reads=0
     formula = '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mfrac><mn>123</mn><mi>𝛼QWERZ</mi></mfrac></math>'
-    server.files[301] = ("epub", "application/epub+zip", s.epub(formula))
+    server.files[301] = ("epub", "application/epub+zip", s.epub(formula + '<p>Light<span style="display:none">HIDDEN</span>house</p>'))
     threading.Thread(target=server.serve_forever,daemon=True).start()
     url=f'http://127.0.0.1:{server.server_port}/reader';t=s.Terminal(tmp,BINARY,url)
     try:
@@ -119,6 +119,19 @@ with tempfile.TemporaryDirectory(prefix='botui-annotation-sync-') as temp,s.Fixt
         t.click('EPUB',s.formats(t)); t.see('QWERZ')
         t.keys('Space','a','a'); t.see('Denominator comment'); t.keys('Escape')
         server.annotations.clear();sync_now(t);wait('formula note removal imported',lambda:not notes(tmp))
+        # A visible word can span several source nodes with hidden text in between.
+        frame = t.see('Lighthouse')
+        y, line = next((y, row) for y, row in enumerate(frame.splitlines(), 1) if 'Lighthouse' in row)
+        x = line.index('Lighthouse') + 1
+        t.type(f'\x1b[<0;{x};{y}M\x1b[<32;{x+9};{y}M\x1b[<0;{x+9};{y}m')
+        t.see('SELECT')
+        t.keys('Space','a','h'); t.see('Highlight'); t.keys('Enter')
+        wait('visible phrase uploaded',lambda:len(server.annotations)==1)
+        assert server.annotations[0]['text'] == 'Lighthouse', server.annotations
+        server.annotations[0]['note'] = 'Visible quote edited remotely'
+        sync_now(t)
+        wait('visible quote update imported', lambda: notes(tmp)[0]['body'] == 'Visible quote edited remotely')
+        server.annotations.clear();sync_now(t);wait('visible note removal imported',lambda:not notes(tmp))
         t.keys('Space','q');s.formats(t)
         assert any(r[0]=='PATCH' and r[1].startswith(BASE) for r in server.requests)
         server.progress[303]=dict(fileId=303,updatedAt=None,percentage=33,text={"cfi":None,"page":2})

@@ -74,7 +74,7 @@ pub struct Live {
 }
 impl Live {
     pub fn text(context: Context, path: &Path, doc: Arc<botui_core::Document>) -> Self {
-        Self::new(context, path, Mapper::Text(doc))
+        Self::new(context, path, Mapper::Text(doc, None))
     }
     pub fn pdf(context: Context, path: &Path) -> Self {
         Self::new(
@@ -129,6 +129,12 @@ impl Live {
         self.next = Instant::now() + Duration::from_secs(2);
         self.remote_at = Instant::now() + Duration::from_secs(15);
         true
+    }
+    pub fn tick_text(&mut self, pager: &botui_core::Pager) -> bool {
+        if let Some(Mapper::Text(_, layout)) = self.mapper.as_mut() {
+            *layout = Some(pager.quote_layout());
+        }
+        self.tick()
     }
     pub fn tick(&mut self) -> bool {
         if self.job.as_ref().is_some_and(|j| j.is_finished()) {

@@ -1882,7 +1882,7 @@ pub fn read_server(
         loop {
             let _dialog_theme = crate::settings::reader_dialogs(reader.theme);
             if let Some(sync) = annotation_sync.as_mut()
-                && sync.tick()
+                && sync.tick_text(&reader.pager)
                 && let Some(store) = &state
             {
                 // Background updates must not open the text tools or replace their feedback.

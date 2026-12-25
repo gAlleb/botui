@@ -596,6 +596,10 @@ fn hidden_epub_text_does_not_enter_search_copy_or_study_quotes() {
         let expected = "Alpha bravo charlie.\n\nDelta fox.\n\nbookcase";
         assert_eq!(pager.clipboard_text(&doc, all), expected, "width {width}");
         assert_eq!(pager.text_range(&doc, all), expected);
+        assert_eq!(
+            pager.quote_layout().text_range(&doc, all).as_deref(),
+            Some(expected)
+        );
         assert!(index.matches("INVISIBLE").is_empty());
         assert!(index.matches("Secret").is_empty());
         assert_eq!(index.matches("bookcase").len(), 1);

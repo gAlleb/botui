@@ -20,7 +20,7 @@ pub use spine::{EpubSpine, SpinePosition};
 mod selection;
 pub use location::{Locations, RangeCfiError, Run};
 pub use search::{SearchIndex, SearchMatch, SearchMode};
-pub use selection::{TextCell, TextRange};
+pub use selection::{QuoteLayout, TextCell, TextRange};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
