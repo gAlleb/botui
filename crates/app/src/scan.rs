@@ -346,6 +346,7 @@ pub(super) fn read_pages(
             ),
             !zen && screen.width >= 78,
         );
+        let contents_popup = screen.width < 78 && sidebar.focused();
         let reading_frame =
             crate::appearance::ReadingFrame::new(content, zen, zen_progress && !zen_full_height)
                 .with_focus(!sidebar_area.is_empty() && !sidebar.focused());
@@ -536,7 +537,9 @@ pub(super) fn read_pages(
         }
         let rendered = term.draw_frame(|f| {
             let screen = f.area();
-            sidebar.draw(f, sidebar_area, shown, total.unwrap_or(0));
+            if !contents_popup {
+                sidebar.draw(f, sidebar_area, shown, total.unwrap_or(0));
+            }
             let section = if (!zen || show_progress) && !comic {
                 sidebar.section_position(
                     shown,
@@ -776,6 +779,13 @@ pub(super) fn read_pages(
                     (scrolling, if scrolling { scroll_gap } else { gap }),
                     &mut dialog_hits,
                 );
+            }
+            if contents_popup {
+                let panel = centered(screen, 68, 28);
+                crate::overlay::modal(f, panel, |f| {
+                    f.render_widget(Clear, panel);
+                    sidebar.draw(f, panel, shown, total.unwrap_or(0));
+                });
             }
             crate::settings::paint_book(f, preview_theme);
             leader.draw(f, leader_context);
@@ -1164,6 +1174,7 @@ pub(super) fn read_pages(
             menu = false;
         }
         if !menu
+            && !contents_popup
             && !text.expects_mark()
             && let Some(command) = leader.input(&e, leader_context)
         {
@@ -1185,8 +1196,10 @@ pub(super) fn read_pages(
             }
 
             if c == crate::leader::Command::Key(KeyCode::Tab) {
-                zen = false;
-                sidebar.focus();
+                if screen.width >= 78 {
+                    zen = false;
+                }
+                sidebar.focus(n);
                 continue;
             }
             leader_action = text.leader_action(c);
@@ -1200,7 +1213,7 @@ pub(super) fn read_pages(
         }
         if !from_leader && !text.expects_mark() {
             use crate::keymap::Scope;
-            let scope = if menu {
+            let scope = if menu || contents_popup {
                 Scope::Dialogs
             } else if text.normal() {
                 Scope::Vim
@@ -1225,6 +1238,7 @@ pub(super) fn read_pages(
         let source_request =
             !from_leader && watch.is_some() && (source_key || source_click.is_some());
         if !menu
+            && !contents_popup
             && !from_leader
             && !text.normal()
             && !source_request
@@ -1239,10 +1253,15 @@ pub(super) fn read_pages(
             }
             continue;
         }
-        if !menu
-            && !(text.normal() && matches!(e, Event::Key(k) if k.code == KeyCode::Tab))
-            && let Some(target) = sidebar.input(&e, total.unwrap_or(0))
+        let outline_action = if contents_popup {
+            Some(sidebar.popup_input(&e, total.unwrap_or(0)))
+        } else if !menu && !(text.normal() && matches!(e, Event::Key(k) if k.code == KeyCode::Tab))
         {
+            sidebar.input(&e, total.unwrap_or(0))
+        } else {
+            None
+        };
+        if let Some(target) = outline_action {
             if let Some(target) = target
                 && let Some(count) = total
             {

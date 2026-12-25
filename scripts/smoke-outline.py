@@ -55,6 +55,17 @@ with tempfile.TemporaryDirectory(prefix='botui-outline-') as d:
                     final = next((line for line in ansi.splitlines() if 'FinalChapter' in line), '')
                     return re.search(r'\x1b\[[0-9;]*7(?:;[0-9]+)*m', final.split('FinalChapter')[0])
                 term.wait('Outline cursor highlights FinalChapter', cursor_on_final)
+                term.keys('Tab')
+                term.run('resize-window', '-t', 'shelf', '-x', '77', '-y', '30')
+                term.wait('Narrow page without a sidebar', lambda f: 'RootChapter' not in f)
+                term.keys('Space', 'o')
+                term.see('RootChapter')
+                term.keys('Escape')
+                term.wait('Dismiss without leaving the current page',
+                          lambda f: 'RootChapter' not in f and '2 / 3' in f)
+                term.keys('Space', 'o', 'Down', 'Enter')
+                term.wait('Select the next entry from the narrow outline',
+                          lambda f: 'RootChapter' not in f and '3 / 3' in f)
                 continue
             term.keys('Tab','Left','Left','Left')
             term.wait('Fold root',lambda s:'▸ 1  RootChapter' in s and 'LeafSection' not in s and header in s.partition('\n')[0])

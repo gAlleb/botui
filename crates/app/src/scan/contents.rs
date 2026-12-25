@@ -226,14 +226,29 @@ impl Contents {
             );
         }
     }
-    /// Some(None) consumes a focus or selection movement without changing page.
-    pub fn focus(&mut self) {
+    pub fn focus(&mut self, current: u32) {
+        if !self.focus {
+            self.selected = self.index_for_page(current).unwrap_or(0);
+        }
         self.focus = true;
+    }
+
+    pub fn popup_input(&mut self, event: &Event, total: u32) -> Option<u32> {
+        if matches!(event, Event::Key(k) if k.kind != KeyEventKind::Release
+            && matches!(k.code, KeyCode::Esc | KeyCode::Char('q' | 'Q')))
+            || matches!(event, Event::Mouse(m) if m.kind == MouseEventKind::Down(MouseButton::Left)
+                && !self.rows.contains(Position::new(m.column, m.row)))
+        {
+            self.focus = false;
+            return None;
+        }
+        self.input(event, total).flatten()
     }
     pub fn focused(&self) -> bool {
         self.focus
     }
 
+    /// Some(None) consumes a focus or selection movement without changing page.
     pub fn input(&mut self, e: &Event, total: u32) -> Option<Option<u32>> {
         if self.rows.is_empty() {
             return None;
