@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- List borrow-only and indirect acquisitions in OPDS 1 without offering an unusable direct download.
 - Check the OPDS address before saving a connection. HTTP remains available on loopback hosts.
 - Preserve comments and custom TOML fields in other OPDS and dictionary profiles when editing a connection.
 - Keep BookOrbit notes, highlights and deletions separate for each account and edition, including downloaded copies. Older notes without an unambiguous owner stay local.

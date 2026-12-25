@@ -213,6 +213,7 @@ fn parse(base: &Url, xml: &str) -> Result<Feed> {
     for entry in root.children().filter(|n| n.has_tag_name((ATOM, "entry"))) {
         let title = label(entry, "title");
         let mut files = vec![];
+        let mut acquisition = false;
         let mut cover = None;
         let mut original = None;
         let mut sub = None;
@@ -231,8 +232,19 @@ fn parse(base: &Url, xml: &str) -> Result<Feed> {
             } else if rel == "http://opds-spec.org/image/thumbnail" {
                 cover = Some(href);
             } else if rel == "http://opds-spec.org/acquisition"
-                || rel == "http://opds-spec.org/acquisition/open-access"
+                || rel.starts_with("http://opds-spec.org/acquisition/")
             {
+                acquisition = true;
+                if !matches!(
+                    rel,
+                    "http://opds-spec.org/acquisition"
+                        | "http://opds-spec.org/acquisition/open-access"
+                ) || mime == "text/html"
+                    || n.children()
+                        .any(|c| c.tag_name().name() == "indirectAcquisition")
+                {
+                    continue;
+                }
                 let fmt = format(mime, &href);
                 files.push(File {
                     href,
@@ -243,7 +255,7 @@ fn parse(base: &Url, xml: &str) -> Result<Feed> {
                 sub = Some(href);
             }
         }
-        if !files.is_empty() {
+        if acquisition {
             let authors = entry
                 .children()
                 .filter(|c| c.has_tag_name((ATOM, "author")))
@@ -293,6 +305,28 @@ fn format(mime: &str, href: &Url) -> String {
 #[cfg(test)]
 mod artwork_tests {
     use super::*;
+    #[test]
+    fn borrowed_books_are_listed_without_direct_downloads_in_both_feeds() {
+        let base = Url::parse("https://catalog.invalid/").unwrap();
+        let atom = r#"<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Loan</title>
+          <link rel="http://opds-spec.org/acquisition/borrow" type="application/epub+zip" href="loan"/></entry></feed>"#;
+        let json = r#"{"metadata":{"title":"Books"},"publications":[{"metadata":{"title":"Loan"},"links":[{"rel":"http://opds-spec.org/acquisition/borrow","href":"loan"}]}]}"#;
+        for feed in [
+            parse(&base, atom).unwrap(),
+            json::parse(&base, json).unwrap(),
+        ] {
+            assert!(
+                matches!(feed.items.as_slice(), [Entry::Book{title,files,..}] if title == "Loan" && files.is_empty())
+            );
+        }
+        let indirect = atom.replace("/borrow", "").replace(
+            "href=\"loan\"/>",
+            "href=\"loan\"><indirectAcquisition/></link>",
+        );
+        assert!(
+            matches!(parse(&base,&indirect).unwrap().items.as_slice(),[Entry::Book{files,..}] if files.is_empty())
+        );
+    }
     #[test]
     fn address_validation_matches_the_connection_policy() {
         for address in [
