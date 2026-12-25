@@ -307,6 +307,8 @@ Click a saved highlight to open its comment, or choose **Add note** from its con
 
 The highlight and comment editor offers all ten BookOrbit preset colors, with colored names and swatches. Imported custom RGB colors keep their exact value. Click a color or use Tab / Shift+Tab; **No fill** keeps a comment marked by an underline without a colored background.
 
+**Space a a → C** copies the selected passage as Markdown with its source and a local return link. **Y** copies plain text. Open a citation with `botui --open 'botui://open/…'` in the same profile. The original book and annotation must still be available. The link contains no local path or server address.
+
 **Space a a** opens the searchable list of highlights and notes. Select an entry to see its text and position in the book/section or its page number; use **Go**, **Edit**, **Color**, **Delete** or **Export**. **Space a p** adds a page note to a fixed-page document. Notes and highlights remain available locally. When you open an edition from a connected BookOrbit shelf, BOTUI synchronizes passage comments, colors and deletions in both directions: text uses exact CFI ranges, and PDF text highlights use page coordinates. Changes made offline are sent when you reopen that edition through BookOrbit. **Space a s** shows synchronization status and offers **Sync now / retry unconfirmed uploads**.
 
 A new profile opens text books at full width with Zen off, left alignment and no extra blank lines between paragraphs. **F2 → Reader** groups reading controls, text books, PDF and DjVu, comics and SyncTeX.
@@ -316,6 +318,8 @@ A new profile opens text books at full width with Zen off, left alignment and no
 Open **F2 → Reader** to set the reading theme and layout for one edition. Text books also have alignment and heading rules. In EPUB and FB2 you can enable **Word hyphenation (EN/RU)** for ordinary prose, and adjust width, first-line indent and paragraph spacing. EPUB supports compact blocks. In the library, the same tab sets defaults. **Use global** restores inheritance for the selected setting. The quick theme and layout controls save the current book. **Space l w → A** previews alignment over the text. **Space l w → H** toggles hyphenation for the current EPUB or FB2. In continuous PDF reading, **Space l w → [ / ]** adjusts the vertical gap down to zero rows.
 
 In a PDF, press **Ctrl+P**, **Space P** (uppercase P), or choose **Print document…** in the reading menu (**Space m**) to print the original document. The system print dialog uses Python GI, GTK 3, Cairo and Poppler.
+
+**Space a s** counts acknowledged annotations and lets you jump to outstanding items. Each BookOrbit account and file has a separate notebook. Older entries with unclear ownership stay local. Keep a backup of your state before using an older release with the new notebooks.
 
 From the start screen, press **A** for **Highlights & notes**. Type a book filename, quote or comment to find annotations saved on this device. Enter or click a result to open its passage in the matching edition. Annotations from unavailable files can still be read in the list.
 
@@ -466,6 +470,14 @@ botui [FILE | DIRECTORY]
 botui --local [DIRECTORY]
 botui --library DIRECTORY
 botui --resume
+botui --info FILE
+botui --toc FILE
+botui --chapter NUMBER_OR_TITLE FILE
+botui --page N FILE
+botui --no-images FILE
+botui --open LINK
+botui --marks
+botui --mark NAME
 botui --server URL
 botui --opds URL
 botui --config-path
