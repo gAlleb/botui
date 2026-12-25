@@ -2016,8 +2016,16 @@ impl Shelf {
             };
             if self.login.is_none()
                 && self.info.is_none()
-                && let Some(command) = leader.input(&e, crate::leader::Context::Shelf)
+                && let Some(command) = leader.scoped_input(
+                    &e,
+                    crate::leader::Context::Shelf,
+                    crate::keymap::Scope::Library,
+                )
             {
+                if command == Some(crate::leader::Command::ReloadKeys) {
+                    crate::keymap::reload(term)?;
+                    continue;
+                }
                 let Some(event) = command.and_then(|c| c.event()) else {
                     continue;
                 };

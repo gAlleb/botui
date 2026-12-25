@@ -168,4 +168,28 @@ x = "Right"
         t.see("# Markdown shortcut check")
     finally:
         t.run("kill-server", required=False)
+    # A bad reload must leave both the old command and the old disabled key active.
+    home = root / "commands"
+    cfg = home / "config/botui/config.toml"
+    cfg.parent.mkdir(parents=True)
+    commands = '[keymap.reading]\nx = "Space b a"\nq = "nop"\n'
+    cfg.write_text(commands)
+    t = start(home, md)
+    try:
+        t.see("A test passage.")
+        t.keys("q", "x", "Space", "b", "l")
+        t.see("Bookmarks: 1")
+        t.keys("Escape")
+        t.wait("closed bookmarks", lambda f: "Bookmarks:" not in f)
+        for command, message in [("Space b l", "Key bindings reloaded"),
+                                 ("Space b ?", "Key bindings unchanged")]:
+            cfg.write_text(commands.replace("Space b a", command))
+            t.keys("Space", "K")
+            t.see(message)
+            t.keys("Enter", "q", "x")
+            t.see("Bookmarks: 1")
+            t.keys("Escape")
+            t.wait("closed bookmarks", lambda f: "Bookmarks:" not in f)
+    finally:
+        t.run("kill-server", required=False)
 print("Navigation aliases work in text, Vim, library, dialogs, PDF and comics. F1 lists cross-format shortcuts and aliases from every tested screen.")

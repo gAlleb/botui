@@ -366,6 +366,7 @@ Commands depend on the document: text actions need selectable text; page zoom, r
 | `Space l u` | Border style |
 | `Space t` | Preview reading theme and fixed-page colors |
 | `Space s` | Settings |
+| `Space K` | Reload key bindings from `config.toml` |
 | `Space ?` | Help |
 | `q` / `Q` / `Space q` | Close book and return to its source |
 | `Space r c` | Open cover in external viewer |
@@ -614,8 +615,12 @@ list_view = false
 # vim, library and dialogs. Letters are case-sensitive. Ctrl, Alt and Shift
 # combine with +, for example "Alt+j" = "PageDown". Your aliases appear in F1.
 # Text entry and the Space command sequence use their original keys.
+# Bind a complete Space command or disable a key with "nop". Space K reloads
+# bindings. F1 shows effective shortcuts and conflicts with [keys] or Space.
 # [keymap.reading]
 # x = "Right"
+# b = "Space b a"
+# q = "nop"
 # [keymap.pdf]
 # "Alt+j" = "PageDown"
 

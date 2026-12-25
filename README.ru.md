@@ -366,6 +366,7 @@ SyncTeX связывает области свёрстанного докуме�
 | `Space l u` | Стиль границ |
 | `Space t` | Тема чтения и режим цветов фиксированных страниц с предпросмотром |
 | `Space s` | Настройки |
+| `Space K` | Перечитать назначения клавиш из `config.toml` |
 | `Space ?` | Справка |
 | `q` / `Q` / `Space q` | Закрыть книгу и вернуться к её источнику |
 | `Space r c` | Открыть обложку во внешнем просмотрщике |
@@ -613,8 +614,12 @@ list_view = false
 # vim, library and dialogs. Letters are case-sensitive. Ctrl, Alt and Shift
 # combine with +, for example "Alt+j" = "PageDown". Your aliases appear in F1.
 # Text entry and the Space command sequence use their original keys.
+# Bind a complete Space command or disable a key with "nop". Space K reloads
+# bindings. F1 shows effective shortcuts and conflicts with [keys] or Space.
 # [keymap.reading]
 # x = "Right"
+# b = "Space b a"
+# q = "nop"
 # [keymap.pdf]
 # "Alt+j" = "PageDown"
 

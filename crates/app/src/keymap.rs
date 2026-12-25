@@ -1,6 +1,7 @@
 //! Optional aliases for physical navigation keys. Dispatch still belongs to the
 //! active screen; editors and the Space command grammar receive raw input.
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+use crate::leader::{self, Command, Context};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
@@ -17,7 +18,26 @@ pub enum Scope {
 
 type Rules = BTreeMap<Scope, BTreeMap<String, String>>;
 type Key = (KeyCode, KeyModifiers);
-type Aliases = HashMap<(Scope, Key), Key>;
+type Aliases = HashMap<(Scope, Key), Target>;
+type Legacy = BTreeMap<char, String>;
+
+#[derive(Clone)]
+enum Target {
+    Key(Key),
+    Shortcut(String),
+    Nop,
+}
+
+// These static messages can be shown without leaking the TOML source.
+const DUPLICATE: &str = "duplicate aliases for the same key in one keymap section";
+const BAD_COMMAND: &str = "unknown or incomplete Space command for this keymap section";
+const BAD_KEY: &str = "invalid alias key";
+const BAD_TARGET: &str = "invalid destination key";
+pub fn diagnostic(message: &str) -> Option<&'static str> {
+    [DUPLICATE, BAD_COMMAND, BAD_KEY, BAD_TARGET]
+        .into_iter()
+        .find(|&m| m == message)
+}
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(try_from = "Rules", into = "Rules")]
@@ -37,10 +57,17 @@ impl TryFrom<Rules> for Keymap {
         let mut aliases = HashMap::new();
         for (&scope, section) in &rules {
             for (from, to) in section {
-                let from = parse(from).ok_or("invalid alias key")?;
-                let to = parse(to).ok_or("invalid destination key")?;
+                let from = parse(from).ok_or(BAD_KEY)?;
+                let to = if to.eq_ignore_ascii_case("nop") {
+                    Target::Nop
+                } else if to.starts_with("Space ") {
+                    scope.label(to).ok_or(BAD_COMMAND)?;
+                    Target::Shortcut(to.clone())
+                } else {
+                    Target::Key(parse(to).ok_or(BAD_TARGET)?)
+                };
                 if aliases.insert((scope, normalized(from)), to).is_some() {
-                    return Err("duplicate aliases for the same key");
+                    return Err(DUPLICATE);
                 }
             }
         }
@@ -48,33 +75,140 @@ impl TryFrom<Rules> for Keymap {
     }
 }
 
-thread_local! { static ACTIVE: std::cell::RefCell<Aliases> = Default::default(); }
-impl Keymap {
-    pub fn activate(&self) {
-        ACTIVE.with_borrow_mut(|active| active.clone_from(&self.aliases));
+thread_local! { static ACTIVE: std::cell::RefCell<(Keymap, Legacy)> = Default::default(); }
+
+pub fn active() -> (Keymap, Legacy) {
+    ACTIVE.with_borrow(Clone::clone)
+}
+
+/// Validate both formats before switching either of them. A broken edit must
+/// never leave the reader with a partially replaced set of shortcuts.
+pub fn reload(term: &mut crate::AppTerminal) -> std::io::Result<Option<Legacy>> {
+    let result = crate::settings::Settings::load().and_then(|settings| {
+        crate::reader::validate_bindings(&settings.keys)?;
+        Ok(settings)
+    });
+    match result {
+        Ok(settings) => {
+            crate::prompt::message(
+                term,
+                "Keyboard shortcuts",
+                "Key bindings reloaded. Press F1 to see active shortcuts and conflicts.",
+            )?;
+            settings.keymap.activate(&settings.keys);
+            Ok(Some(settings.keys))
+        }
+        Err(err) => {
+            crate::prompt::message(term, "Key bindings unchanged", &err.to_string())?;
+            Ok(None)
+        }
     }
-    pub fn descriptions(&self) -> impl Iterator<Item = (String, String)> + '_ {
-        self.rules.iter().flat_map(|(scope, rules)| {
-            rules
-                .iter()
-                .map(move |(from, to)| (from.clone(), format!("{scope:?} · {to}")))
+}
+
+fn conflict(scope: Scope, key: Key, legacy: &Legacy) -> Option<&'static str> {
+    if scope != Scope::Dialogs && key.0 == KeyCode::Char(' ') {
+        Some("Space opens the command menu")
+    } else if scope == Scope::Reading
+        && key.1.is_empty()
+        && matches!(key.0, KeyCode::Char(c) if legacy.contains_key(&c))
+    {
+        Some("[keys] takes priority")
+    } else {
+        None
+    }
+}
+
+impl Keymap {
+    pub fn activate(&self, legacy: &Legacy) {
+        ACTIVE.with_borrow_mut(|(active, keys)| {
+            active.clone_from(self);
+            keys.clone_from(legacy);
+            active
+                .aliases
+                .retain(|&(scope, key), _| conflict(scope, key, legacy).is_none());
+        });
+    }
+    pub fn descriptions<'a>(
+        &'a self,
+        legacy: &'a Legacy,
+    ) -> impl Iterator<Item = (String, String)> + 'a {
+        self.rules.iter().flat_map(move |(&scope, rules)| {
+            rules.iter().map(move |(from, to)| {
+                let key = normalized(parse(from).expect("validated alias"));
+                let detail = if let Some(reason) = conflict(scope, key, legacy) {
+                    format!("conflict: {reason}")
+                } else if to.eq_ignore_ascii_case("nop") {
+                    "nop · disabled".into()
+                } else if let Some(label) = scope.label(to) {
+                    format!("{to} · {label}")
+                } else {
+                    to.clone()
+                };
+                (from.clone(), format!("{scope:?} · {detail}"))
+            })
         })
     }
 }
 
 impl Scope {
+    fn label(self, sequence: &str) -> Option<&'static str> {
+        use Context::*;
+        let contexts: &[Context] = match self {
+            Self::Reading => &[Text, Markdown],
+            Self::Pdf => &[Pdf, Djvu, Images],
+            Self::Images => &[Images],
+            Self::Vim => &[Text, Markdown, Pdf],
+            Self::Library => &[Shelf],
+            Self::Dialogs => &[],
+        };
+        contexts
+            .iter()
+            .find_map(|&ctx| leader::resolve(ctx, sequence).map(|(_, label)| label))
+    }
+    pub fn command(self, event: &Event, context: Context) -> Option<Command> {
+        let Event::Key(key) = event else { return None };
+        if key.kind == KeyEventKind::Release {
+            return None;
+        }
+        ACTIVE.with_borrow(|(map, _)| {
+            let source = normalized((key.code, key.modifiers));
+            let Target::Shortcut(path) = map.aliases.get(&(self, source))? else {
+                return None;
+            };
+            leader::resolve(context, path).map(|(command, _)| command)
+        })
+    }
+    pub fn hint(self, context: Context, command: Command) -> Option<String> {
+        ACTIVE.with_borrow(|(map, _)| {
+            map.rules.get(&self)?.iter().find_map(|(from, to)| {
+                let source = normalized(parse(from)?);
+                (map.aliases.contains_key(&(self, source))
+                    && leader::resolve(context, to)?.0 == command)
+                    .then(|| from.clone())
+            })
+        })
+    }
     pub fn event(self, mut event: Event) -> Event {
         if let Event::Key(key) = &mut event {
-            ACTIVE.with_borrow(|active| translate(active, self, key));
+            ACTIVE.with_borrow(|(active, _)| translate(&active.aliases, self, key));
         }
         event
     }
 }
 
 fn translate(aliases: &Aliases, scope: Scope, key: &mut KeyEvent) {
-    if let Some(&(code, modifiers)) = aliases.get(&(scope, normalized((key.code, key.modifiers)))) {
-        key.code = code;
-        key.modifiers = modifiers;
+    match aliases.get(&(scope, normalized((key.code, key.modifiers)))) {
+        Some(Target::Key((code, modifiers))) => {
+            key.code = *code;
+            key.modifiers = *modifiers;
+        }
+        Some(Target::Nop | Target::Shortcut(_)) => {
+            // A format-specific command might not apply in the current book.
+            // Do not accidentally dispatch the original physical key.
+            key.code = KeyCode::Null;
+            key.kind = KeyEventKind::Release;
+        }
+        None => (),
     }
 }
 
@@ -147,6 +281,78 @@ fn parse(mut name: &str) -> Option<Key> {
 mod tests {
     use super::*;
     use crossterm::event::{KeyEventKind, KeyEventState};
+
+    #[test]
+    fn commands_are_complete_and_only_run_in_the_current_context() {
+        let settings = Keymap::try_from(BTreeMap::from([
+            (
+                Scope::Reading,
+                BTreeMap::from([
+                    ("b".into(), "Space b a".into()),
+                    ("q".into(), "nop".into()),
+                    ("z".into(), "Space z".into()),
+                    ("Space".into(), "nop".into()),
+                ]),
+            ),
+            (Scope::Pdf, BTreeMap::from([("p".into(), "Space P".into())])),
+        ]))
+        .unwrap();
+        let legacy = Legacy::from([('z', "previous".into())]);
+        settings.activate(&legacy);
+        let key = |c| Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        let mut menu = leader::Leader::default();
+        let mut send = |c| menu.scoped_input(&key(c), Context::Text, Scope::Reading);
+        assert_eq!(send('b'), Some(Some(Command::Key(KeyCode::Char('B')))));
+        assert_eq!(
+            Scope::Reading
+                .hint(Context::Text, Command::Key(KeyCode::Char('B')))
+                .as_deref(),
+            Some("b")
+        );
+        assert_eq!(send('z'), None);
+        assert_eq!(send(' '), Some(None));
+        assert_eq!(send('b'), Some(None));
+        assert_eq!(send('a'), Some(Some(Command::Key(KeyCode::Char('B')))));
+        assert!(matches!(Scope::Reading.event(key('q')), Event::Key(k) if k.code == KeyCode::Null));
+        assert_eq!(Scope::Vim.event(key('q')), key('q'));
+        assert_eq!(
+            Scope::Pdf.command(&key('p'), Context::Pdf),
+            Some(Command::Print)
+        );
+        assert_eq!(Scope::Pdf.command(&key('p'), Context::Djvu), None);
+        let labels: BTreeMap<_, _> = settings.descriptions(&legacy).collect();
+        assert!(labels["z"].contains("[keys] takes priority"));
+        assert!(labels["Space"].contains("conflict"));
+        assert!(labels["q"].contains("disabled"));
+        assert!(labels["b"].contains("Add bookmark"));
+        Keymap::default().activate(&Legacy::default());
+        assert_eq!(Scope::Reading.event(key('q')), key('q'));
+    }
+
+    #[test]
+    fn reject_unknown_sequences_and_duplicate_normalized_keys() {
+        for (scope, value) in [
+            (Scope::Library, "Space b a"),
+            (Scope::Reading, "Space b"),
+            (Scope::Reading, "Space b a a"),
+            (Scope::Images, "Space P"),
+            (Scope::Dialogs, "Space s"),
+        ] {
+            let rules = BTreeMap::from([(scope, BTreeMap::from([("x".into(), value.into())]))]);
+            assert_eq!(Keymap::try_from(rules).err(), Some(BAD_COMMAND));
+        }
+        for (a, b) in [
+            ("A", "Shift+a"),
+            ("PgDn", "PageDown"),
+            ("BackTab", "Shift+Tab"),
+        ] {
+            let section = BTreeMap::from([(a.into(), "nop".into()), (b.into(), "Right".into())]);
+            assert_eq!(
+                Keymap::try_from(BTreeMap::from([(Scope::Reading, section)])).err(),
+                Some(DUPLICATE)
+            );
+        }
+    }
 
     #[test]
     fn aliases_are_scoped_single_step_and_keep_repeat_information() {

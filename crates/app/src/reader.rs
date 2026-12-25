@@ -1699,10 +1699,15 @@ fn paint_surfaces(
     }
 }
 
-fn bindings() -> io::Result<std::collections::HashMap<char, Action>> {
-    let raw = crate::settings::Settings::load()?.keys;
-    raw.into_iter()
-        .map(|(key, name)| {
+pub(crate) fn validate_bindings(raw: &std::collections::BTreeMap<char, String>) -> io::Result<()> {
+    bindings(raw).map(drop)
+}
+
+fn bindings(
+    raw: &std::collections::BTreeMap<char, String>,
+) -> io::Result<std::collections::HashMap<char, Action>> {
+    raw.iter()
+        .map(|(&key, name)| {
             let action = match name.as_str() {
                 "next" => Action::Next,
                 "previous" => Action::Previous,
@@ -1738,7 +1743,7 @@ fn bindings() -> io::Result<std::collections::HashMap<char, Action>> {
                 "wider-margins" | "narrower-page" => Action::Margin(1),
                 "narrower-margins" | "wider-page" => Action::Margin(-1),
                 "close" => Action::Close,
-                _ => return Err(io::Error::other(format!("Unknown command {name}"))),
+                _ => return Err(io::Error::other("Unknown command in [keys]")),
             };
             Ok((key, action))
         })
@@ -1850,7 +1855,7 @@ pub fn read_server(
             Err(e) => notices.push(format!("Could not load annotations: {e}")),
         }
     }
-    match bindings() {
+    match bindings(&prefs.keys) {
         Ok(map) => reader.bindings = map,
         Err(e) => notices.push(format!("Could not read key bindings: {e}")),
     }
@@ -2001,10 +2006,24 @@ pub fn read_server(
                     && reader.palette.is_none()
                     && reader.layout_panel.is_none()
                     && !reader.study.expects_literal()
-                    && let Some(command) = reader.leader.input(&e, reader.leader_context())
+                    && let Some(command) = reader.leader.scoped_input(
+                        &e,
+                        reader.leader_context(),
+                        if reader.study.normal {
+                            Scope::Vim
+                        } else {
+                            Scope::Reading
+                        },
+                    )
                 {
                     use crate::leader::Command as L;
                     let action = match command {
+                        Some(L::ReloadKeys) => {
+                            if let Some(keys) = crate::keymap::reload(term)? {
+                                reader.bindings = bindings(&keys)?;
+                            }
+                            None
+                        }
                         Some(L::Key(KeyCode::F(10))) => Some(Action::AnnotationSync),
                         Some(L::Key(KeyCode::Char('N'))) => Some(Action::Note),
                         Some(L::OpenTable) => Some(Action::OpenTable),

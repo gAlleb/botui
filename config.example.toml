@@ -96,8 +96,12 @@ list_view = false
 # vim, library and dialogs. Letters are case-sensitive. Ctrl, Alt and Shift
 # combine with +, for example "Alt+j" = "PageDown". Your aliases appear in F1.
 # Text entry and the Space command sequence use their original keys.
+# Bind a complete Space command or disable a key with "nop". Space K reloads
+# bindings. F1 shows effective shortcuts and conflicts with [keys] or Space.
 # [keymap.reading]
 # x = "Right"
+# b = "Space b a"
+# q = "nop"
 # [keymap.pdf]
 # "Alt+j" = "PageDown"
 

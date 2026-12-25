@@ -1,5 +1,4 @@
 mod filter;
-use super::Settings;
 use crate::leader::Context as Keys;
 use crossterm::event::Event;
 use ratatui::{
@@ -60,7 +59,7 @@ fn space_commands(rows: &mut Vec<Entry>) {
     }
 }
 
-pub(super) fn entries(p: &Settings) -> Vec<Entry> {
+pub(super) fn entries() -> Vec<Entry> {
     let mut rows = vec![
         Entry::Section("General".into()),
         key("F2", "Open settings"),
@@ -416,14 +415,15 @@ pub(super) fn entries(p: &Settings) -> Vec<Entry> {
             ("[ ] / { }", "Page layout: change text width / column gap"),
         ],
     );
-    let mut aliases = p.keymap.descriptions().peekable();
+    let (active, legacy) = crate::keymap::active();
+    let mut aliases = active.descriptions(&legacy).peekable();
     if aliases.peek().is_some() {
         rows.push(Entry::Section("Configured key aliases".into()));
         rows.extend(aliases.map(|(from, to)| key(&from, &to)));
     }
-    if !p.keys.is_empty() {
+    if !legacy.is_empty() {
         rows.push(Entry::Section("Your text reader bindings".into()));
-        rows.extend(p.keys.iter().map(|(k, action)| key(&k.to_string(), action)));
+        rows.extend(legacy.iter().map(|(k, action)| key(&k.to_string(), action)));
     }
     rows
 }
@@ -665,7 +665,7 @@ mod tests {
 
     #[test]
     fn global_space_reference_covers_each_menu_and_labels_format_specific_bindings() {
-        let guide = entries(&Settings::default());
+        let guide = entries();
         let group = |title: &str| -> Vec<_> {
             guide
                 .iter()

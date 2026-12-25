@@ -1195,15 +1195,29 @@ pub(super) fn read_pages(
         if menu && matches!(&e, Event::Key(k) if k.code == KeyCode::Char(' ')) {
             menu = false;
         }
+        use crate::keymap::Scope;
+        let scope = if menu || contents_popup {
+            Scope::Dialogs
+        } else if text.normal() {
+            Scope::Vim
+        } else if comic {
+            Scope::Images
+        } else {
+            Scope::Pdf
+        };
         if !menu
             && !contents_popup
             && !text.expects_mark()
-            && let Some(command) = leader.input(&e, leader_context)
+            && let Some(command) = leader.scoped_input(&e, leader_context, scope)
         {
             let Some(c) = command else {
                 continue;
             };
             from_leader = true;
+            if c == crate::leader::Command::ReloadKeys {
+                crate::keymap::reload(term)?;
+                continue;
+            }
             if c == crate::leader::Command::Key(KeyCode::F(10)) {
                 if let Some(sync) = annotation_sync.as_mut() {
                     if let Some(note) = sync.review(term)? {
@@ -1259,16 +1273,6 @@ pub(super) fn read_pages(
             }
         }
         if !from_leader && !text.expects_mark() {
-            use crate::keymap::Scope;
-            let scope = if menu || contents_popup {
-                Scope::Dialogs
-            } else if text.normal() {
-                Scope::Vim
-            } else if comic {
-                Scope::Images
-            } else {
-                Scope::Pdf
-            };
             e = scope.event(e);
         }
         let print_requested = selectable && !text.expects_mark() && crate::print::shortcut(&e);

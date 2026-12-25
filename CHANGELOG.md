@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Assign a key to a Space command or `nop` per mode. Reload bindings with `Space K` and check active shortcuts and conflicts in F1.
 - Read a saved comment at the cursor or selection with Space a r in text books and PDFs without entering edit mode.
 - Select, copy and highlight entire words rejoined across printed lines, including styled FB2 text.
 - Load precise character positions for the PDF search cursor even while the first page image is still rendering.

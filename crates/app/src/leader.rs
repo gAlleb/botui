@@ -1,4 +1,5 @@
 //! Space is a prefix, not a timed chord. Only its hint has a delay.
+use crate::keymap::Scope;
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
@@ -26,6 +27,7 @@ pub enum Command {
     OpenTable,
     ReadComment,
     Print,
+    ReloadKeys,
 }
 impl Command {
     pub fn event(self) -> Option<Event> {
@@ -97,6 +99,12 @@ pub fn reading_event(event: &Event) -> bool {
 }
 fn entries(context: Context, path: &str) -> Vec<Entry> {
     use KeyCode::*;
+    let reload = Entry {
+        key: 'K',
+        label: "Reload key bindings",
+        command: Some(Command::ReloadKeys),
+        group: "",
+    };
     if context == Context::Shelf {
         return vec![
             key('s', "Settings", F(2)),
@@ -104,6 +112,7 @@ fn entries(context: Context, path: &str) -> Vec<Entry> {
             key('v', "Grid / list", Char('v')),
             key('f', "Find books", Char('/')),
             key('q', "Back", Char('q')),
+            reload,
         ];
     }
     let mut items = match path {
@@ -210,6 +219,7 @@ fn entries(context: Context, path: &str) -> Vec<Entry> {
             key('s', "Settings", F(2)),
             key('?', "Help", F(1)),
             key('q', "Back to library", Char('Q')),
+            reload,
         ],
     };
     if context == Context::Pdf && path.is_empty() {
@@ -253,6 +263,24 @@ fn entries(context: Context, path: &str) -> Vec<Entry> {
     }
     items
 }
+
+/// Resolve one complete menu command. Never simulate a sequence of keystrokes
+/// (which could end up in another screen or a text field).
+pub fn resolve(context: Context, sequence: &str) -> Option<(Command, &'static str)> {
+    let mut keys = sequence.strip_prefix("Space ")?.split(' ').peekable();
+    let mut path = "";
+    while let Some(key) = keys.next() {
+        let entry = entries(context, path)
+            .into_iter()
+            .find(|e| key.starts_with(e.key) && key.len() == e.key.len_utf8())?;
+        if let Some(command) = entry.command {
+            return keys.peek().is_none().then_some((command, entry.label));
+        }
+        path = entry.group;
+    }
+    None
+}
+
 #[derive(Default)]
 pub struct Leader {
     started: Option<Instant>,
@@ -260,6 +288,7 @@ pub struct Leader {
     shown: bool,
     buttons: Vec<(Rect, Entry)>,
     delay: u16,
+    scope: Option<Scope>,
 }
 impl Leader {
     pub fn new() -> Self {
@@ -279,6 +308,16 @@ impl Leader {
         self.started
             .filter(|_| !self.shown)
             .map(|s| Duration::from_millis(self.delay.into()).saturating_sub(s.elapsed()))
+    }
+    pub fn scoped_input(
+        &mut self,
+        e: &Event,
+        context: Context,
+        scope: Scope,
+    ) -> Option<Option<Command>> {
+        self.scope = Some(scope);
+        self.input(e, context)
+            .or_else(|| scope.command(e, context).map(Some))
     }
     pub fn input(&mut self, e: &Event, context: Context) -> Option<Option<Command>> {
         let code = match e {
@@ -370,14 +409,15 @@ impl Leader {
                 )
                 .intersection(inner);
                 if !r.is_empty() {
+                    let suffix = match e.command {
+                        None => " ›".to_owned(),
+                        Some(command) => self
+                            .scope
+                            .and_then(|scope| scope.hint(context, command))
+                            .map_or_else(String::new, |key| format!(" [{key}]")),
+                    };
                     f.render_widget(
-                        Paragraph::new(format!(
-                            " {}  {}{}",
-                            e.key,
-                            e.label,
-                            if e.command.is_none() { " ›" } else { "" }
-                        ))
-                        .cyan(),
+                        Paragraph::new(format!(" {}  {}{}", e.key, e.label, suffix)).cyan(),
                         r,
                     );
                     self.buttons.push((r, e));

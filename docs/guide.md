@@ -194,6 +194,7 @@ In zen mode, **Space p** shows or hides the reading frame and progress. Hiding t
 | `Space l u` | Border style |
 | `Space t` | Preview reading theme and fixed-page colors |
 | `Space s` | Settings |
+| `Space K` | Reload key bindings from `config.toml` |
 | `Space ?` | Help |
 | `q` / `Q` / `Space q` | Close book and return to its source |
 | `Space r c` | Open cover in external viewer |
@@ -361,6 +362,10 @@ Code uses a small built-in lexical highlighter for Markdown, Rust, Python, JavaS
 
 In `config.toml`, a `[keymap.reading]` entry such as `x = "Right"` makes the physical X key turn a page. Separate sections are available for `pdf`, `images`, `vim`, `library` and `dialogs`. Use a letter, a named key such as `Left`, `Esc`, `PageDown` or `F2`, or a chord such as `"Alt+j"`. Aliases apply once to physical input. Search fields, passwords, comments, mark names and Space sequences keep their usual input. Existing `[keys]` actions take priority in ordinary text reading. **F1** lists your configured aliases.
 
+Use a complete Space menu command as a target. For example, `b = "Space b a"` adds a bookmark and `q = "nop"` disables lowercase Q in that mode. Dialogs accept individual keys and `nop` only. Format-specific commands such as `Space P` for PDF printing do nothing in other formats.
+
+Press `Space K` in a reader or library to reload `[keys]` and `[keymap]`. If the same key appears twice in one section (for example `A` and `Shift+a`) or a command is unknown, the previous bindings stay active. Search **F1** for active bindings, disabled keys and conflicts with `[keys]` or the Space prefix. The Space menu also shows the shortcut next to its command.
+
 Run `botui --config-path` to print the exact path. The default is `~/.config/botui/config.toml`. The same TOML file holds the library root, interface, reader bindings and BookOrbit account. The interface is in English. See the [commented configuration](../config.example.toml).
 
 On startup, older configs gain missing dictionary/translation defaults, the Space hint delay, mouse-wheel step and an empty OPDS list. Existing values, connections and comments are preserved.
@@ -488,8 +493,12 @@ list_view = false
 # vim, library and dialogs. Letters are case-sensitive. Ctrl, Alt and Shift
 # combine with +, for example "Alt+j" = "PageDown". Your aliases appear in F1.
 # Text entry and the Space command sequence use their original keys.
+# Bind a complete Space command or disable a key with "nop". Space K reloads
+# bindings. F1 shows effective shortcuts and conflicts with [keys] or Space.
 # [keymap.reading]
 # x = "Right"
+# b = "Space b a"
+# q = "nop"
 # [keymap.pdf]
 # "Alt+j" = "PageDown"
 

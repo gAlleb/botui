@@ -214,8 +214,10 @@ fn decode(text: &str) -> io::Result<Settings> {
         io::Error::new(
             io::ErrorKind::InvalidData,
             format!(
-                "Invalid config.toml{}; check TOML syntax and setting types",
-                line.map_or(String::new(), |n| format!(" at line {n}"))
+                "Invalid config.toml{}; {}",
+                line.map_or(String::new(), |n| format!(" at line {n}")),
+                crate::keymap::diagnostic(e.message())
+                    .unwrap_or("check TOML syntax and setting types")
             ),
         )
     })?;
@@ -498,7 +500,7 @@ impl Settings {
         Ok(settings)
     }
     pub fn activate(&self) {
-        self.keymap.activate();
+        self.keymap.activate(&self.keys);
         SHELL_THEME.set(crate::shell_theme::index(self.interface_theme.as_deref()));
         SOLID_COLOR.set(self.opaque_color.as_deref().and_then(rgb));
         self.borders.activate();
@@ -765,6 +767,22 @@ mod dialog_tests {
                 doc.contains(EXAMPLE.trim()),
                 "Configuration reference is outdated"
             );
+        }
+    }
+
+    #[test]
+    fn keymap_errors_explain_conflicts_without_copying_config_values() {
+        for (section, expected) in [
+            ("A = 'nop'\n'Shift+a' = 'Left'", "duplicate aliases"),
+            ("x = 'Space PRIVATE'", "unknown or incomplete Space command"),
+            ("x = 'PRIVATE'", "invalid destination key"),
+        ] {
+            let error = decode(&format!("[keymap.reading]\n{section} # PRIVATE"))
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(error.contains(expected), "{error}");
+            assert!(!error.contains("PRIVATE"));
         }
     }
 

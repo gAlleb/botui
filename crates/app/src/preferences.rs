@@ -507,7 +507,7 @@ pub fn show(term: &mut AppTerminal, start: Open, ctx: Context<'_>) -> io::Result
             match tab {
                 6 => about_max = about::legal(f, body, &mut about_offset),
                 5 => about_max = about::draw(f, body, &mut about_offset),
-                4 => guide_view.draw(f, body, guide.get_or_insert_with(|| help::entries(&prefs))),
+                4 => guide_view.draw(f, body, guide.get_or_insert_with(help::entries)),
                 _ => {
                     let columns = crate::prompt::columns(
                         &labels

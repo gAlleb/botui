@@ -638,7 +638,15 @@ impl Picker {
             let Some(mut e) = event else {
                 continue;
             };
-            if let Some(command) = leader.input(&e, crate::leader::Context::Shelf) {
+            if let Some(command) = leader.scoped_input(
+                &e,
+                crate::leader::Context::Shelf,
+                crate::keymap::Scope::Library,
+            ) {
+                if command == Some(crate::leader::Command::ReloadKeys) {
+                    crate::keymap::reload(term)?;
+                    continue;
+                }
                 let Some(event) = command.and_then(|c| c.event()) else {
                     continue;
                 };
