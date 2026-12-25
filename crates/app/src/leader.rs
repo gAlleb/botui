@@ -26,6 +26,7 @@ pub enum Command {
     Translate,
     OpenTable,
     ReadComment,
+    NamedMark,
     Print,
     ReloadKeys,
 }
@@ -185,6 +186,12 @@ fn entries(context: Context, path: &str) -> Vec<Entry> {
         "bookmarks" => vec![
             key('a', "Add bookmark", Char('B')),
             key('l', "List bookmarks", Char('G')),
+            Entry {
+                key: 'm',
+                label: "Save named bookmark",
+                command: Some(Command::NamedMark),
+                group: "",
+            },
         ],
         _ => vec![
             key('c', "Text cursor / Vim", F(7)),

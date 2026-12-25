@@ -174,6 +174,7 @@ In zen mode, **Space p** shows or hides the reading frame and progress. Hiding t
 | `Space f` | Find in book |
 | `Space b a` | Add/remove bookmark |
 | `Space b l` | Bookmark list |
+| `Space b m` | Save a named bookmark for use across books |
 | `Space a y` | Copy selection; Normal: word under cursor |
 | `Space a h` | Color highlight |
 | `Space a n` | Comment on passage |
@@ -307,6 +308,8 @@ The highlight and comment editor offers all ten BookOrbit preset colors, with co
 BookOrbit notes belong to an account and edition. Reading the same download offline opens its notebook. A separate local copy with identical contents has its own notes. When upgrading, older marks without a clear owner remain local and are never uploaded automatically.
 
 In **Space a s**, In sync counts local marks whose current revision has been acknowledged. Select a Go row to visit a local, pending or unconfirmed mark. Sync now retries uploads separately.
+
+**Named bookmarks.** Press **Space b m** to name the current passage or physical page. A duplicate name requires confirmation. Run `botui --marks` to open the list for this profile. Enter opens the selection, closing the book returns to the list and Delete asks for confirmation. Use `botui --mark "My reference"` to go straight to one bookmark. These local shortcuts require the original file at its saved path. They are separate from Vim marks and BookOrbit bookmarks.
 
 **Copy a citation.** Press **Space a a**, select a saved annotation and press **C**. Paste the Markdown quote into your notes. It includes available authors, title, section or page and a local return link. Page-only notes cite the page. Private comments stay out of the quote. **Y** still copies plain text.
 

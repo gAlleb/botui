@@ -91,7 +91,7 @@ pub fn open(link: &str) -> crate::Result<()> {
     )
 }
 
-fn read(path: &Path, launch: ReadingStart<'_>) -> crate::Result<()> {
+pub(crate) fn read(path: &Path, launch: ReadingStart<'_>) -> crate::Result<()> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err("Open botui in an interactive terminal to read.".into());
     }

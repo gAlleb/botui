@@ -14,6 +14,7 @@ mod leader;
 mod live_progress;
 mod live_search;
 mod lookup;
+mod named_marks;
 mod offline;
 mod opds_settings;
 mod overlay;
@@ -75,6 +76,8 @@ Options:
   --no-images FILE         hide inline images for this reading session
   --info FILE              print title, authors, format and file size
   --toc FILE               print the numbered outline (page numbers for PDF and DjVu)
+  --marks                  browse named bookmarks across local books
+  --mark NAME              open a named bookmark directly
   --open LINK              open a local botui:// citation link
   --resume                 reopen the last unfinished local book or download
   --server URL             open a BookOrbit server
@@ -167,6 +170,7 @@ enum Start {
     Open(PathBuf, launch::Options),
     Resume,
     Citation(String),
+    Marks(Option<String>),
     Inspect(PathBuf, bool),
     SyncTex(String, PathBuf),
     Help,
@@ -181,6 +185,12 @@ fn arguments() -> Result<Start> {
     let start = match args.next() {
         None => Start::Shelf(None),
         Some(v) if v == "--resume" => Start::Resume,
+        Some(v) if v == "--marks" => Start::Marks(None),
+        Some(v) if v == "--mark" => Start::Marks(Some(
+            args.next()
+                .and_then(|v| v.into_string().ok())
+                .ok_or("Supply a bookmark name")?,
+        )),
         Some(v) if v == "--open" => Start::Citation(
             args.next()
                 .and_then(|v| v.into_string().ok())
@@ -253,6 +263,7 @@ struct ReadingStart<'a> {
     server: Option<&'a botui_bookorbit::progress::Progress>,
     annotation: Option<&'a shelf::NoteId>,
     jump: Option<botui_core::Anchor>,
+    scan_offset: u16,
     no_images: bool,
 }
 
@@ -621,6 +632,9 @@ fn run() -> Result<()> {
     }
     if let Start::Inspect(path, toc) = &start {
         return inspect::print(path, *toc, io::stdout().lock());
+    }
+    if let Start::Marks(name) = &start {
+        return named_marks::open(name.as_deref());
     }
     if let Start::Citation(link) = &start {
         return passage::open(link);

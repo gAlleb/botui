@@ -346,6 +346,7 @@ Commands depend on the document: text actions need selectable text; page zoom, r
 | `Space f` | Find in book |
 | `Space b a` | Add/remove bookmark |
 | `Space b l` | Bookmark list |
+| `Space b m` | Save a named bookmark for `botui --marks` or `botui --mark NAME` |
 | `Space a y` | Copy selection; Normal: word under cursor |
 | `Space a h` | Color highlight |
 | `Space a n` | Comment on passage |

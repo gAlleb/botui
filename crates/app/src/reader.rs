@@ -2044,6 +2044,16 @@ pub fn read_server(
                         Some(L::Key(KeyCode::F(10))) => Some(Action::AnnotationSync),
                         Some(L::Key(KeyCode::Char('N'))) => Some(Action::Note),
                         Some(L::OpenTable) => Some(Action::OpenTable),
+                        Some(L::NamedMark) => {
+                            let at = reader
+                                .study
+                                .selection
+                                .map(|r| r.start)
+                                .or(reader.study.cursor.filter(|_| reader.study.normal))
+                                .unwrap_or_else(|| reader.pager.anchor());
+                            crate::named_marks::save(term, &reader.source, state.as_ref(), at, 0)?;
+                            Some(Action::Resize)
+                        }
                         Some(L::ReadComment) => {
                             crate::prompt::read_comment(term, reader.study.active_note())?;
                             Some(Action::Resize)

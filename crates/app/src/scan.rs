@@ -172,7 +172,9 @@ pub(super) fn read_pages(
         .map_or(0, |s| s.scan_offset);
     let fresh =
         base.is_some_and(|p| p.percentage == 0. && p.text.page.is_none() && p.text.cfi.is_none());
-    if fresh || at.jump.is_some() {
+    if at.jump.is_some() {
+        offset = if scrolling { at.scan_offset } else { 0 };
+    } else if fresh {
         offset = 0;
     }
     let mut finished = !fresh && saved.as_ref().is_some_and(|s| s.finished);
@@ -1256,6 +1258,14 @@ pub(super) fn read_pages(
                 continue;
             }
 
+            if c == crate::leader::Command::NamedMark {
+                let at = Anchor {
+                    block: n.saturating_sub(1) as usize,
+                    byte: 0,
+                };
+                crate::named_marks::save(term, path, store.as_ref(), at, offset)?;
+                continue;
+            }
             if c == crate::leader::Command::ReadComment {
                 crate::prompt::read_comment(term, text.active_note())?;
                 continue;
