@@ -2072,7 +2072,12 @@ pub fn read_server(
             };
             if action == Action::AnnotationSync {
                 if let Some(sync) = annotation_sync.as_mut() {
-                    sync.review(term)?;
+                    if let Some(note) = sync.review(term)? {
+                        reader.jump_to(note.anchor());
+                        reader.study.cursor = Some(note.anchor());
+                        reader.study.selection = note.range();
+                        reader.dirty = true;
+                    }
                 } else {
                     crate::prompt::message(
                         term,

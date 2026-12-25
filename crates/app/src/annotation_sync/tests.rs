@@ -522,6 +522,14 @@ fn status_counts_local_pdf_page_notes_and_cross_page_ranges_without_uploading_th
         ]
         .into()
     );
+    let (synced, outstanding) = engine::review(&store, "test", &report.reasons).unwrap();
+    assert_eq!(synced, 0);
+    assert_eq!(outstanding.len(), 2);
+    assert!(
+        outstanding
+            .iter()
+            .all(|(reason, _)| *reason == "Local only")
+    );
     let lines = report.lines();
     assert!(lines.iter().any(|l| l.contains("whole-page PDF notes: 1")));
     assert!(

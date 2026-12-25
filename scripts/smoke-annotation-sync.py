@@ -147,8 +147,10 @@ with tempfile.TemporaryDirectory(prefix='botui-annotation-sync-') as temp,s.Fixt
         wait('PDF details refreshed',lambda:server.annotation_reads>reads)
         time.sleep(.4)
         t.keys('Space','a','s');frame=t.see('whole-page PDF notes: 1')
-        assert 'BookOrbit annotations synchronized' in frame and len(server.annotations)==1,frame
-        t.keys('Escape')
+        assert 'In sync: 1 of 2' in frame and 'BookOrbit annotations synchronized' not in frame,frame
+        assert 'Go · Local only · My whole-page note' in frame and len(server.annotations)==1,frame
+        t.click('My whole-page note', frame)
+        t.wait('Follow the local note',lambda f:'BookOrbit annotations' not in f and '2 / 3' in f)
         t.keys('Space','q');s.formats(t)
         print('PASS reader selection → BookOrbit, browser comment/color → reader, offline retry, partial MathML range/reopen, remote delete and PDF geometry/comment round trip')
     finally:t.run('kill-server',required=False)

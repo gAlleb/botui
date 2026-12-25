@@ -1206,7 +1206,28 @@ pub(super) fn read_pages(
             from_leader = true;
             if c == crate::leader::Command::Key(KeyCode::F(10)) {
                 if let Some(sync) = annotation_sync.as_mut() {
-                    sync.review(term)?;
+                    if let Some(note) = sync.review(term)? {
+                        let region = note.page_region();
+                        let target = text::location(
+                            &region,
+                            crop,
+                            checkpoint.scan_appearance.quarter_turns,
+                            scrolling,
+                        );
+                        history.record(
+                            Location {
+                                page: n,
+                                offset,
+                                crop,
+                            },
+                            target,
+                        );
+                        n = target.page;
+                        offset = target.offset;
+                        crop = target.crop;
+                        reveal = Some(region);
+                        dirty = true;
+                    }
                 } else {
                     crate::prompt::message(
                         term,

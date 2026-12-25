@@ -36,10 +36,11 @@ pub struct Report {
     pub unlocated: usize,
     pub local_only: BTreeMap<LocalOnly, usize>,
     pub uncertain: usize,
+    pub reasons: BTreeMap<String, LocalOnly>,
 }
 impl Report {
     pub fn lines(&self) -> Vec<String> {
-        let mut parts = vec!["BookOrbit annotations synchronized".to_owned()];
+        let mut parts = Vec::new();
         if self.conflicts > 0 {
             parts.push(format!("{} conflicts: both versions kept", self.conflicts));
         }
@@ -92,6 +93,35 @@ fn same_remote(a: &Annotation, b: &Annotation) -> bool {
 fn snapshot(store: &LocalState, scope: &str) -> Result<(Vec<Note>, State)> {
     let (notes, v) = store.annotation_state(scope)?;
     Ok((notes, load(v)?))
+}
+/// Count only acknowledgements matching the currently visible revision. A stale
+/// worker cannot report a newer edit as uploaded.
+pub fn review(
+    store: &LocalState,
+    scope: &str,
+    reasons: &BTreeMap<String, LocalOnly>,
+) -> Result<(usize, Vec<(&'static str, Note)>)> {
+    let (notes, state) = snapshot(store, scope)?;
+    let mut synced = 0;
+    let mut outstanding = Vec::new();
+    for note in notes {
+        let kind = if reasons.contains_key(&note.id) {
+            "Local only"
+        } else if state.pending.contains_key(&note.id) {
+            "Unconfirmed"
+        } else if state
+            .links
+            .get(&note.id)
+            .is_some_and(|link| link.local == note)
+        {
+            synced += 1;
+            continue;
+        } else {
+            "Pending"
+        };
+        outstanding.push((kind, note));
+    }
+    Ok((synced, outstanding))
 }
 fn ack(store: &LocalState, scope: &str, note: Note, remote: Annotation) -> Result<()> {
     change(store, scope, |_, s| {
@@ -203,6 +233,9 @@ pub fn sync(
                             || local.pdf_regions != link.local.pdf_regions
                             || local.quote != link.local.quote
                         {
+                            report
+                                .reasons
+                                .insert(local.id.clone(), LocalOnly::ChangedPassage);
                             *report
                                 .local_only
                                 .entry(LocalOnly::ChangedPassage)
@@ -280,6 +313,7 @@ pub fn sync(
         let new = match mapper.export(&local, file) {
             Ok(new) => new,
             Err(reason) => {
+                report.reasons.insert(local.id.clone(), reason);
                 *report.local_only.entry(reason).or_default() += 1;
                 continue;
             }

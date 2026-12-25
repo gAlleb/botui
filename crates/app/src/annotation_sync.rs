@@ -70,6 +70,7 @@ pub struct Live {
     remote_at: Instant,
     observed: Vec<Note>,
     status: Vec<String>,
+    reasons: std::collections::BTreeMap<String, mapping::LocalOnly>,
 }
 impl Live {
     pub fn text(context: Context, path: &Path, doc: Arc<botui_core::Document>) -> Self {
@@ -95,6 +96,7 @@ impl Live {
             remote_at: Instant::now(),
             observed: vec![],
             status: vec!["BookOrbit annotations: connecting…".into()],
+            reasons: Default::default(),
         }
     }
     pub fn timeout(&self) -> Duration {
@@ -112,7 +114,10 @@ impl Live {
             Ok((mapper, result)) => {
                 self.mapper = Some(mapper);
                 self.status = match result {
-                    Ok(report) => report.lines(),
+                    Ok(mut report) => {
+                        self.reasons = std::mem::take(&mut report.reasons);
+                        report.lines()
+                    }
                     Err(e) => vec![format!("Annotations pending locally: {e}")],
                 };
             }
@@ -166,23 +171,55 @@ impl Live {
             (mapper, result)
         }));
     }
-    pub fn review(&mut self, term: &mut crate::AppTerminal) -> std::io::Result<()> {
+    pub fn review(&mut self, term: &mut crate::AppTerminal) -> std::io::Result<Option<Note>> {
         if self.job.as_ref().is_some_and(|j| j.is_finished()) {
             self.collect();
         }
+        let store = store_for(&self.path, Some(&self.context))?;
+        let (synced, outstanding) = engine::review(&store, &self.context.scope(), &self.reasons)
+            .map_err(std::io::Error::other)?;
         let mut labels = self.status.clone();
+        if labels.is_empty() && outstanding.is_empty() && self.job.is_none() {
+            labels.push("BookOrbit annotations synchronized".into());
+        }
+        let total = synced + outstanding.len();
+        labels.insert(
+            0,
+            format!("In sync: {synced} of {total} · On this device: {total}"),
+        );
+        if self.job.is_some() {
+            labels.push("Checking BookOrbit…".into());
+        }
+        let first = labels.len();
+        for (kind, note) in &outstanding {
+            let text = if note.body.is_empty() {
+                &note.quote
+            } else {
+                &note.body
+            };
+            let text: String = text
+                .chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .take(100)
+                .collect();
+            labels.push(format!("Go · {kind} · {text}"));
+        }
         let retry = labels.len();
         labels.push("Sync now / retry unconfirmed uploads".into());
         labels.push("Close".into());
-        if crate::prompt::choose(term, "BookOrbit annotations", &labels, retry + 1)? == Some(retry)
-        {
+        let choice = crate::prompt::choose(term, "BookOrbit annotations", &labels, retry + 1)?;
+        if let Some(i) = choice.filter(|i| (first..retry).contains(i)) {
+            let id = &outstanding[i - first].1.id;
+            return Ok(store.notes()?.into_iter().find(|note| &note.id == id));
+        }
+        if choice == Some(retry) {
             // An explicit retry can resend a missing POST; always reconcile its journal first.
             if self.job.is_some() {
                 self.collect();
             }
             self.start(true);
         }
-        Ok(())
+        Ok(None)
     }
     pub fn finish(&mut self, notices: &mut Vec<String>) {
         if self.job.is_some() {
@@ -195,7 +232,7 @@ impl Live {
             self.start(false);
             self.collect();
         }
-        if self.status != ["BookOrbit annotations synchronized"] {
+        if !self.status.is_empty() {
             notices.push(self.status.join(" · "));
         }
     }
