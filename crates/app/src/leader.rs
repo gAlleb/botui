@@ -24,6 +24,7 @@ pub enum Command {
     Dictionary,
     Translate,
     OpenTable,
+    ReadComment,
     Print,
 }
 impl Command {
@@ -237,6 +238,19 @@ fn entries(context: Context, path: &str) -> Vec<Entry> {
             });
         }
     }
+    if path == "notes"
+        && let Some(i) = items.iter().position(|e| e.key == 'n')
+    {
+        items.insert(
+            i + 1,
+            Entry {
+                key: 'r',
+                label: "Read comment",
+                command: Some(Command::ReadComment),
+                group: "",
+            },
+        );
+    }
     items
 }
 #[derive(Default)]
@@ -447,6 +461,31 @@ mod tests {
         }
         assert!(!pdf_reading_event(&event(KeyCode::Char('v'))));
     }
+    #[test]
+    fn read_comment_is_available_only_where_passages_can_be_annotated() {
+        for context in [Context::Text, Context::Markdown, Context::Pdf] {
+            let mut leader = Leader::new();
+            let key = |c| Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+            for c in [' ', 'a'] {
+                assert_eq!(leader.input(&key(c), context), Some(None));
+            }
+            assert_eq!(
+                leader.input(&key('r'), context),
+                Some(Some(Command::ReadComment))
+            );
+            assert_eq!(
+                help(context)
+                    .iter()
+                    .filter(|(k, _)| k == "Space a r")
+                    .count(),
+                1
+            );
+        }
+        for context in [Context::Djvu, Context::Images, Context::Shelf] {
+            assert!(!help(context).iter().any(|(k, _)| k == "Space a r"));
+        }
+    }
+
     #[test]
     fn reader_commands_are_documented() {
         for ctx in [Context::Text, Context::Pdf] {

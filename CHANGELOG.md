@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Read a saved comment at the cursor or selection with Space a r in text books and PDFs without entering edit mode.
 - Select, copy and highlight entire words rejoined across printed lines, including styled FB2 text.
 - Load precise character positions for the PDF search cursor even while the first page image is still rendering.
 - Show the number of acknowledged annotations in Space a s and jump to a local, pending or unconfirmed mark from its status row.

@@ -1238,6 +1238,10 @@ pub(super) fn read_pages(
                 continue;
             }
 
+            if c == crate::leader::Command::ReadComment {
+                crate::prompt::read_comment(term, text.active_note())?;
+                continue;
+            }
             if c == crate::leader::Command::Key(KeyCode::Tab) {
                 if screen.width >= 78 {
                     zen = false;

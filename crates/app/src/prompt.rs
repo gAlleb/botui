@@ -388,6 +388,15 @@ pub fn message(term: &mut AppTerminal, title: &str, body: &str) -> io::Result<()
     document_panel(term, title, body, None).map(|_| ())
 }
 
+pub fn read_comment(term: &mut AppTerminal, note: Option<&botui_store::Note>) -> io::Result<()> {
+    let body = match note {
+        Some(note) if !note.body.trim().is_empty() => note.body.as_str(),
+        Some(_) => "This highlight has no comment.",
+        None => "Place the cursor on an annotated passage or select it to read the comment.",
+    };
+    message(term, "Comment preview", body)
+}
+
 pub fn confirm_delete_collection(
     term: &mut AppTerminal,
     name: &str,

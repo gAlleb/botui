@@ -2008,6 +2008,10 @@ pub fn read_server(
                         Some(L::Key(KeyCode::F(10))) => Some(Action::AnnotationSync),
                         Some(L::Key(KeyCode::Char('N'))) => Some(Action::Note),
                         Some(L::OpenTable) => Some(Action::OpenTable),
+                        Some(L::ReadComment) => {
+                            crate::prompt::read_comment(term, reader.study.active_note())?;
+                            Some(Action::Resize)
+                        }
                         Some(L::Dictionary) => Some(Action::Study(study::Command::Lookup)),
                         Some(L::Translate) => Some(Action::Study(study::Command::Translate)),
                         Some(L::Key(KeyCode::F(7))) => Some(Action::Study(study::Command::Normal)),

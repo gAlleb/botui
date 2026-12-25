@@ -177,6 +177,7 @@ In zen mode, **Space p** shows or hides the reading frame and progress. Hiding t
 | `Space a y` | Copy selection; Normal: word under cursor |
 | `Space a h` | Color highlight |
 | `Space a n` | Comment on passage |
+| `Space a r` | Read the comment at the cursor or selection without editing it (text books and PDFs) |
 | `Space a a` | Highlights and notes |
 | `Space a e` | Export annotations to Markdown |
 | `Space a s` | BookOrbit annotation sync status / retry |

@@ -349,6 +349,7 @@ Commands depend on the document: text actions need selectable text; page zoom, r
 | `Space a y` | Copy selection; Normal: word under cursor |
 | `Space a h` | Color highlight |
 | `Space a n` | Comment on passage |
+| `Space a r` | Read the comment at the cursor or selection without editing it (text books and PDFs) |
 | `Space a a` | Highlights and notes |
 | `Space a e` | Export annotations to Markdown |
 | `Space a s` | BookOrbit annotation sync status / retry |
