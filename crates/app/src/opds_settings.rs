@@ -121,17 +121,13 @@ pub fn configure(term: &mut AppTerminal) -> io::Result<()> {
                     }
                 }
                 5 => {
-                    let valid = reqwest::Url::parse(&c.url).is_ok_and(|u| {
-                        matches!(u.scheme(), "http" | "https")
-                            && u.username().is_empty()
-                            && u.password().is_none()
-                    });
-                    if c.name.trim().is_empty() || !valid {
-                        prompt::message(
-                            term,
-                            "OPDS",
-                            "Enter a name and an HTTP(S) URL. Use the separate fields for credentials.",
-                        )?;
+                    if c.name.trim().is_empty() {
+                        prompt::message(term, "OPDS", "Enter a catalog name.")?;
+                        continue;
+                    }
+                    c.url = c.url.trim().to_owned();
+                    if let Err(e) = botui_opds::Catalog::address(&c.url) {
+                        prompt::message(term, "OPDS", &e.to_string())?;
                         continue;
                     }
                     if i == catalogs.len() {

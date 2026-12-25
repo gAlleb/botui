@@ -67,13 +67,18 @@ fn validated(mut u: Url) -> Result<Url> {
     Ok(u)
 }
 impl Catalog {
+    /// Apply exactly the same transport and credential checks before saving a feed
+    /// and before connecting. Validation does not initiate a network request.
+    pub fn address(address: &str) -> Result<Url> {
+        validated(Url::parse(address.trim()).map_err(|_| "Invalid OPDS address")?)
+    }
     pub fn new(address: &str, user: String, pass: String) -> Result<Self> {
         Ok(Self {
             http: Client::builder()
                 .redirect(Policy::none())
                 .connect_timeout(Duration::from_secs(6))
                 .build()?,
-            origin: validated(Url::parse(address).map_err(|_| "Invalid OPDS address")?)?,
+            origin: Self::address(address)?,
             auth: (!user.is_empty()).then_some((user, pass)),
         })
     }
@@ -288,6 +293,29 @@ fn format(mime: &str, href: &Url) -> String {
 #[cfg(test)]
 mod artwork_tests {
     use super::*;
+    #[test]
+    fn address_validation_matches_the_connection_policy() {
+        for address in [
+            "http://localhost:9000/books",
+            "http://[::1]:8080/",
+            "https://catalog.example/",
+        ] {
+            assert_eq!(
+                Catalog::address(address).unwrap(),
+                Catalog::new(address, String::new(), String::new())
+                    .unwrap()
+                    .root()
+            );
+        }
+        for address in [
+            "http://example.org/books",
+            "https://user:pass@catalog.example/",
+            "file:///tmp/books",
+            "not a URL",
+        ] {
+            assert!(Catalog::address(address).is_err());
+        }
+    }
     #[test]
     fn thumbnail_and_original_survive_both_feed_formats() {
         let base = Url::parse("https://catalog.invalid/books/").unwrap();
