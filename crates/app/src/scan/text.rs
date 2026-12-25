@@ -103,6 +103,7 @@ pub(super) struct Text {
     clicks: Option<(PagePoint, Instant, u8)>,
     pending: Option<PagePoint>,
     pending_end: Option<PagePoint>,
+    pending_mark: Option<(u32, usize)>,
     auto_cursor: bool,
     pending_visual: bool,
     context_pending: Option<ContextPoint>,
@@ -141,6 +142,7 @@ impl Text {
             clicks: None,
             pending: None,
             pending_end: None,
+            pending_mark: None,
             auto_cursor: false,
             pending_visual: false,
             context_pending: None,
@@ -284,6 +286,35 @@ impl Text {
     pub fn busy(&self) -> bool {
         self.job.is_some()
     }
+    fn resolve_mark(&mut self) {
+        let Some((page, byte)) = self.pending_mark else {
+            return;
+        };
+        let Some(layer) = self.cache.get(&page) else {
+            return;
+        };
+        if layer.as_ref().is_ok_and(|t| !t.interactive) {
+            return;
+        }
+        self.pending_mark = None;
+        let Some((index, unit)) = layer.as_ref().ok().and_then(|t| {
+            t.units()
+                .iter()
+                .enumerate()
+                .find(|(_, u)| u.bytes.contains(&byte))
+        }) else {
+            self.message = "Marked text is unavailable".into();
+            return;
+        };
+        self.cursor = Some(WordAt { page, index });
+        self.start = None;
+        self.pending_visual = false;
+        self.search_cursor_pending = true;
+        self.reveal = Some(PdfRegion {
+            page,
+            bounds: unit.bounds,
+        });
+    }
     pub fn poll(&mut self, path: &Path) {
         if let Some((page, job)) = &self.job {
             let page = *page;
@@ -303,6 +334,7 @@ impl Text {
                 Err(_) => (),
             }
         }
+        self.resolve_mark();
         self.trim_cache();
         if !self.enabled {
             return;
@@ -401,7 +433,12 @@ impl Text {
             .into_iter()
             .flatten()
             .map(|p| p.view.page);
-        let mut pages = pending.chain(self.views.iter().map(|v| v.page));
+        let mut pages = self
+            .pending_mark
+            .map(|(page, _)| page)
+            .into_iter()
+            .chain(pending)
+            .chain(self.views.iter().map(|v| v.page));
         if self
             .job
             .as_ref()
@@ -470,6 +507,7 @@ impl Text {
                 let keep = self.views.iter().any(|v| v.page == *p)
                     || self.pending.is_some_and(|pos| pos.view.page == *p)
                     || self.pending_end.is_some_and(|pos| pos.view.page == *p)
+                    || self.pending_mark.is_some_and(|(page, _)| page == *p)
                     || selected.iter().flatten().any(|range| range.contains(p))
                     || self.search_at.is_some_and(|(a, _)| a.page == *p);
                 if !keep {
@@ -737,6 +775,7 @@ impl Text {
         self.context_pending = None;
         self.follow_link = false;
         self.enabled = false;
+        self.pending_mark = None;
         self.search_cursor_pending = false;
         self.normal = false;
         self.keys.reset();
@@ -1524,6 +1563,36 @@ mod tests {
             Some(Action::Comment)
         ));
     }
+    #[test]
+    fn named_mark_waits_for_interactive_units_then_restores_the_cursor() {
+        let mut text = Text::new(None);
+        text.activate();
+        text.cursor = Some(WordAt { page: 1, index: 0 });
+        text.start = text.cursor;
+        text.pending_mark = Some((3, 6));
+        text.resolve_mark();
+        assert!(text.take_reveal().is_none());
+        let mut layer = page("Alpha bravo charlie");
+        layer.interactive = false;
+        text.cache.insert(3, Ok(layer.clone()));
+        text.resolve_mark();
+        assert!(text.take_reveal().is_none());
+        layer.interactive = true;
+        text.cache.insert(3, Ok(layer));
+        text.resolve_mark();
+        assert_eq!(text.cursor, Some(WordAt { page: 3, index: 1 }));
+        assert_eq!(text.selection().unwrap().1, "bravo");
+        let region = text.take_reveal().unwrap();
+        assert_eq!(region.page, 3);
+        assert_eq!(
+            region.bounds,
+            text.word(text.cursor.unwrap()).unwrap().bounds
+        );
+        text.pending_mark = Some((1, 0));
+        text.clear();
+        assert!(text.pending_mark.is_none());
+    }
+
     #[test]
     fn found_word_is_visible_without_enabling_text_mode_and_moves_the_vim_cursor() {
         let page = page("Alpha bravo charlie");

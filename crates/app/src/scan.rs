@@ -250,6 +250,19 @@ pub(super) fn read_pages(
         let _reading_dialogs = crate::settings::reader_dialogs(preview_theme);
         if selectable {
             text.poll(path);
+            if let Some(region) = text.take_reveal() {
+                let target = text::location(
+                    &region,
+                    crop,
+                    checkpoint.scan_appearance.quarter_turns,
+                    scrolling,
+                );
+                n = target.page;
+                offset = target.offset;
+                crop = target.crop;
+                reveal = Some(region);
+                dirty = true;
+            }
         }
         if let Some(job) = &source_job {
             match job.receiver.try_recv() {
@@ -1315,14 +1328,6 @@ pub(super) fn read_pages(
                 };
                 if let Err(error) = text.run(action, term, store.as_ref(), &background) {
                     text.message = error.to_string();
-                }
-                if let Some(region) = text.take_reveal() {
-                    let target = text::location(&region, crop, appearance.quarter_turns, scrolling);
-                    n = target.page;
-                    offset = target.offset;
-                    crop = target.crop;
-                    reveal = Some(region);
-                    dirty = true;
                 }
                 continue;
             }

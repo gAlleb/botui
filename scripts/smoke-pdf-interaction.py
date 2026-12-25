@@ -70,6 +70,8 @@ def check(root, precise, rotation=0):
         t.keys('Space','c')
         t.wait('Text geometry ready', lambda f: 'NORMAL' in f and 'Loading text' not in f)
         t.keys('y','i','w'); copied('interoperability')
+        t.keys('m', 'a', 'w', 'y', 'i', 'w'); copied('Omega')
+        t.keys("'", 'a', 'y', 'i', 'w'); copied('interoperability')
         if precise:
             (d/'copied').unlink()
             t.keys('v','4','l','y'); copied('inter')

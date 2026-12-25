@@ -100,14 +100,7 @@ impl Text {
                     .get(&c)
                     .copied()
                     .ok_or_else(|| io::Error::other("Mark not set"))?;
-                let page = at.block as u32 + 1;
-                let bounds = self
-                    .cache
-                    .get(&page)
-                    .and_then(|r| r.as_ref().ok())
-                    .and_then(|t| t.words.iter().find(|w| w.bytes.contains(&at.byte)))
-                    .map_or([0., 0., 1., 0.01], |w| w.bounds);
-                self.reveal = Some(PdfRegion { page, bounds });
+                self.pending_mark = Some((at.block as u32 + 1, at.byte));
             }
 
             Action::Clear => self.escape(),
