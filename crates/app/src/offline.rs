@@ -325,7 +325,11 @@ fn records(dir: &Path) -> io::Result<Vec<PathBuf>> {
 }
 pub(super) fn has_pending(account: &str) -> io::Result<bool> {
     for path in records(&crate::cache::downloads()?)? {
-        if load(&path)?.is_some_and(|r| r.account == account && r.pending.is_some()) {
+        if load(&path)
+            .ok()
+            .flatten()
+            .is_some_and(|r| r.account == account && r.pending.is_some())
+        {
             return Ok(true);
         }
     }
@@ -347,58 +351,96 @@ pub fn sync(
         .write(true)
         .open(dir.join(format!(".sync-{account}.lock")))?;
     serial.lock()?;
-    let mut messages = Vec::new();
+    let mut notice = None;
+    let mut retry = None;
     for path in records(&dir)? {
         if cancel.load(Ordering::Acquire) {
             break;
         }
-        let Some(mut record) = load(&path)? else {
-            continue;
-        };
-        if record.account != account {
-            continue;
-        }
-        let Some(m) = record.pending.as_ref() else {
-            continue;
-        };
-        let current = session.with_token(|a, t| a.progress(t, record.base.file_id))?;
-        // Finishing the last viewport can change only the percentage.
-        let matches = matches_move(&current, m);
-        let saved = matches
-            || (!record.unknown_base
-                && current == record.base
-                && session.with_token(|a, t| a.save_move(t, &record.base, m))?);
-        if saved {
-            let acknowledged = if matches {
-                current
-            } else {
-                session.with_token(|a, t| a.progress(t, record.base.file_id))?
-            };
-            let _lock = lock(&dir)?;
-            let Some(mut latest) = load(&path)? else {
+        let record = match load(&path) {
+            Ok(Some(record)) if record.account == account && record.pending.is_some() => record,
+            Ok(_) => continue,
+            Err(_) => {
+                notice.get_or_insert_with(|| "A saved reading position could not be read.".into());
                 continue;
-            };
-            if latest == record {
-                record.base = acknowledged;
-                record.unknown_base = false;
-                record.pending = None;
-                write(&path, &record)?;
-            } else if latest.account == record.account
-                && latest.base == record.base
-                && latest.pending.is_some()
-                && matches_move(&acknowledged, m)
-            {
-                latest.base = acknowledged;
-                latest.unknown_base = false;
-                write(&path, &latest)?;
             }
-        } else {
-            messages.push(
-                "Reading positions differ. Open the downloaded edition in BookOrbit to choose which position to keep.".to_owned(),
-            );
+        };
+        let file = record.base.file_id;
+        match sync_one(session, &dir, &path, record) {
+            Ok(true) => (),
+            Ok(false) => {
+                notice.get_or_insert_with(|| "Reading positions differ. Open the downloaded edition in BookOrbit to choose which position to keep.".into());
+            }
+            Err(e)
+                if botui_bookorbit::is_unauthorized(e.as_ref())
+                    || e.downcast_ref::<reqwest::Error>()
+                        .is_some_and(|e| e.is_connect()) =>
+            {
+                return Err(e);
+            }
+            Err(e)
+                if botui_bookorbit::is_not_found(e.as_ref())
+                    || botui_bookorbit::is_forbidden(e.as_ref()) =>
+            {
+                notice.get_or_insert_with(|| {
+                    format!("BookOrbit file {file} is unavailable. Its position is still queued.")
+                });
+            }
+            Err(e) => {
+                // Retry transient failures after giving every other edition its turn.
+                retry.get_or_insert(e);
+            }
         }
     }
-    Ok(messages.into_iter().next())
+    if let Some(error) = retry {
+        return Err(error);
+    }
+    Ok(notice)
+}
+
+/// Returns false when this edition needs the reader's choice of position.
+fn sync_one(
+    session: &Session,
+    dir: &Path,
+    path: &Path,
+    mut record: Copy,
+) -> botui_bookorbit::Result<bool> {
+    let Some(m) = record.pending.as_ref() else {
+        return Ok(true);
+    };
+    let current = session.with_token(|a, t| a.progress(t, record.base.file_id))?;
+    // Finishing the last viewport can change only the percentage.
+    let matches = matches_move(&current, m);
+    let saved = matches
+        || (!record.unknown_base
+            && current == record.base
+            && session.with_token(|a, t| a.save_move(t, &record.base, m))?);
+    if saved {
+        let acknowledged = if matches {
+            current
+        } else {
+            session.with_token(|a, t| a.progress(t, record.base.file_id))?
+        };
+        let _lock = lock(dir)?;
+        let Some(mut latest) = load(path)? else {
+            return Ok(true);
+        };
+        if latest == record {
+            record.base = acknowledged;
+            record.unknown_base = false;
+            record.pending = None;
+            write(path, &record)?;
+        } else if latest.account == record.account
+            && latest.base == record.base
+            && latest.pending.is_some()
+            && matches_move(&acknowledged, m)
+        {
+            latest.base = acknowledged;
+            latest.unknown_base = false;
+            write(path, &latest)?;
+        }
+    }
+    Ok(saved)
 }
 
 /// A confirmed BookOrbit reset supersedes unsent moves for this account's editions.

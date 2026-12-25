@@ -1955,10 +1955,12 @@ impl Shelf {
             copy.resolve(&path, &current, choice == 0)?;
             if choice == 0 {
                 crate::offline::reconnect::wake();
-                crate::offline::sync(&session, &account, cancel)?;
+                let batch = crate::offline::sync(&session, &account, cancel);
                 if crate::offline::Copy::open(&path)?
                     .is_some_and(|copy| copy.pending_for(&account, shown.file_id).is_some())
                 {
+                    // An unrelated edition's failure must not undo a successful choice.
+                    batch?;
                     return Err(
                         "Your offline position is still pending. Reopen the book to retry.".into(),
                     );

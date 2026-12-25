@@ -1,5 +1,6 @@
 """Download a native book, read it without a session, then reconnect to the original account."""
 import importlib.util
+import hashlib
 import io
 import json
 import os
@@ -104,6 +105,44 @@ class MissingProgress(shelf.Handler):
         if self.server.fail_progress and self.path.startswith(shelf.API + "/reading-progress?"):
             return self.reply(503, {})
         return super().do_GET()
+
+
+class MissingEdition(shelf.Handler):
+    def do_GET(self):
+        if self.path == shelf.API + "/reading-progress?fileId=302":
+            return self.reply(404, {})
+        return super().do_GET()
+
+
+with tempfile.TemporaryDirectory() as name, shelf.Fixture(False) as server:
+    tmp = Path(name)
+    binary = Path(os.environ.get("BOTUI_TEST_BIN", shelf.ROOT / "target/debug/botui"))
+    url = f"http://127.0.0.1:{server.server_port}/reader"
+    server.RequestHandlerClass = MissingEdition
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    downloads = tmp / ".local/share/botui/downloads"
+    downloads.mkdir(parents=True)
+    # Keep the valid move last in this filesystem's directory enumeration order.
+    for i in range(3):
+        (downloads / f".copy{i}.epub.json").touch()
+    broken, missing, available = downloads.iterdir()
+    broken.write_text("{")
+    account = hashlib.sha256((url + "\0" + shelf.USER).encode()).hexdigest()
+    for path, file_id in [(missing, 302), (available, 301)]:
+        path.write_text(json.dumps({
+            "account": account,
+            "base": {"fileId": file_id, "percentage": 0, "updatedAt": None, "text": {}},
+            "pending": {"target": {"Text": "epubcfi(/6/2!/4/4/1:9)"}, "percentage": 33},
+        }))
+    term = shelf.Terminal(tmp, binary, url)
+    try:
+        shelf.login(term, url)
+        assert server.saved == [301], server.requests
+        assert json.loads(available.read_text())["pending"] is None
+        assert json.loads(missing.read_text())["pending"] and broken.read_text() == "{"
+    finally:
+        term.run("kill-server", required=False)
+        server.shutdown()
 
 
 with tempfile.TemporaryDirectory() as name, shelf.Fixture(False) as server:

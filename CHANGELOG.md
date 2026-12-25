@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Continue syncing other offline positions when one BookOrbit edition is missing, inaccessible or has a damaged local record.
 - Keep offline moves when the first BookOrbit download cannot retrieve progress. Show a warning and let the reader choose a position before uploading it.
 - Keep the last reading position for offline use and offer both positions when another device updates BookOrbit just before the reader closes.
 - Point the duplicate bookmark warning to Space b l, the shortcut for choosing a bookmark.
