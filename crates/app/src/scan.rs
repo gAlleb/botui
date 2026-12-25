@@ -1606,7 +1606,9 @@ pub(super) fn read_pages(
                     term,
                     store.as_ref(),
                     opened,
-                    total.map_or(0., |v| f64::from(n) * 100. / f64::from(v)),
+                    total.map_or(0., |count| {
+                        scan_percent(n, offset, count, scrolling, finished && end_visible)
+                    }),
                 ) {
                     message = e.to_string();
                 }

@@ -120,6 +120,11 @@ def scan_scroll(d,file):
         t.click('Go to page number',controls);t.see('Go to page');t.keys('2','Enter');t.see('2 / 3');t.keys('Space', 'b', 'a');t.see('Page bookmarked')
         t.keys('Space', 'r', 'p');t.see('Go to page');t.keys('1','Enter');t.see('1 / 3')
         t.keys('Space', 'm');t.click('Continuous scroll',t.see('Continuous scroll'));t.see('Scroll');both=False
+        t.keys('Space', 'r', 's')
+        stats = t.see('Reading statistics')
+        assert re.search(r'Progress\s+0\.0%', stats), stats
+        t.keys('Escape')
+        t.wait('Back to scroll after statistics', lambda f: 'Reading statistics' not in f and 'Scroll' in f)
         samples=[]
         for i in range(130):
             t.keys('Down');time.sleep(.04)
