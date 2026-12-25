@@ -17,9 +17,9 @@ BOTUI is a terminal book reader for Linux. Read books, documents and comics from
 - BookOrbit offline downloads and reading-position sync across devices
 - Single pages, two-page spreads and continuous scrolling, with adjustable margins, spacing and zoom
 - Independent interface and reading themes, live preview and a distraction-free zen mode
-- Search saved highlights and notes across books, reopen a passage, or export a book’s annotations to Markdown
+- Search highlights and notes across books, copy a Markdown citation with a link back to the passage, or export all annotations from one book
 - Two-way BookOrbit sync for passage notes and highlights, including comment edits, colors and deletions
-- Text selection and bookmarks
+- Text selection and [named bookmarks](#return-to-a-passage) you can open from the command line
 - Word definitions and translation through editable HTTP, OpenAI-compatible or local connections
 - Mouse controls, a `Space` command menu, an optional Vim cursor and a searchable guide to all shortcuts with `F1`
 - Math in EPUB and Markdown. Display fractions, roots and matrices use terminal graphics when available, with a text fallback. Select and copy a whole formula or just part of it
@@ -139,11 +139,23 @@ Press **Enter/L** for the local library, **B** for BookOrbit or **P** for OPDS. 
 
 When opening a file directly, **q** returns to its folder with the book selected. Press **q** again to move up one directory at a time to `/`, then to the source chooser. In the library, **Ctrl+Q** quits BOTUI and **M** opens the main menu, whether you started with a file or from the source chooser. The configured library path is preserved.
 
-### Creating desktop file and tweaking
+### Open a chapter or page
 
-If you want a desktop file - you can create one with fine-tweaked font like `Iosevka Term Slab`:
+From the repository root, try the [sample book](examples/first-light.fb2). The first two commands print metadata and numbered contents without opening the reader. The third opens the second chapter.
 
-Install the launcher in a directory on your graphical session’s PATH, then save the desktop entry.
+```sh
+botui --info examples/first-light.fb2
+botui --toc examples/first-light.fb2
+botui --chapter 2 examples/first-light.fb2
+```
+
+For EPUB, FB2 and Markdown, `--chapter` accepts a number from `--toc` or a unique title such as `--chapter "Верхнее окно"`. Add `--no-images` to hide inline illustrations for this session only.
+
+For PDF, DjVu and comics, use a physical page number starting at 1, for example `botui --page 12 book.pdf`. Opening a chapter or page and immediately closing the book keeps your previous reading position.
+
+### Create a desktop launcher
+
+The [Kitty launcher](scripts/botui-open) uses Iosevka Term Slab. Adjust the font settings in the script, install it in a directory on your graphical session’s PATH, then save the desktop entry.
 
 ```sh
 install -Dm755 scripts/botui-open "$HOME/.local/bin/botui-open"
@@ -176,6 +188,8 @@ All supported formats use the same readers regardless of their source. BookOrbit
 | OPDS | Open an OPDS 1 or 2 catalog, browse or search, and choose a downloadable edition. Saved catalogs are managed in **F2 → Library → OPDS catalogs**. Reading positions stay on this device. |
 
 On a shelf, **V** switches cover grid/list and **/** searches. **Q** goes back one step: from a BookOrbit reader to its card and original shelf, or from a local book to its folder and parent folders. BOTUI keeps the selection and scroll position. **Q** on the source chooser exits BOTUI.
+
+`botui --resume` also works offline for a downloaded BookOrbit edition once you’ve started reading it. **Save offline** alone leaves your last read unchanged.
 
 Offline copies are available through **D BookOrbit offline** and **O OPDS downloads** on the start screen. [Offline sync](docs/guide.md#offline-reading-and-sync) · [Managing collections](docs/guide.md#managing-collections)
 
@@ -289,6 +303,14 @@ Text size and typeface come from your terminal: use its font-size controls to en
 
 In Foot/Sixel, fast wheel and touchpad gestures advance through bounded intermediate frames while preserving the requested scrolling distance. Opening a menu or using a navigation key stops queued motion. Large images still take longer to transmit than in Kitty.
 
+A new profile opens text books at full width with Zen off, left alignment and no extra blank lines between paragraphs. **F2 → Reader** groups reading controls, text books, PDF and DjVu, comics and SyncTeX.
+
+Open **F2 → Reader** to set the reading theme and layout for one edition. Text books also have alignment and heading rules. In EPUB and FB2 you can enable **Word hyphenation (EN/RU)** for ordinary prose, and adjust width, first-line indent and paragraph spacing. EPUB supports compact blocks. In the library, the same tab sets defaults. **Use global** restores inheritance for the selected setting. The quick theme and layout controls save the current book. **Space l w → A** previews alignment over the text. **Space l w → H** toggles hyphenation for the current EPUB or FB2. In continuous PDF reading, **Space l w → [ / ]** adjusts the vertical gap down to zero rows.
+
+**F2 → Reader → Display formulas** controls standalone formulas in EPUB and Markdown. **Auto** uses terminal graphics when available, **Graphics** requests a graphical formula, and **Text** always uses the terminal text grid. Formulas remain readable as text when graphic output is unavailable. Inline math stays in the text in all three modes. BOTUI can prepare up to two display formulas on the next page or spread in advance. [Page-turn measurements](docs/benchmarks/2026-12-25-reading.md#first-turn-to-a-formula)
+
+In a PDF, press **Ctrl+P**, **Space P** (uppercase P), or choose **Print document…** in the reading menu (**Space m**) to print the original document. The system print dialog uses Python GI, GTK 3, Cairo and Poppler.
+
 ### Themes
 
 **F2 → Appearance → Interface theme** controls shelves, settings and other interface screens. **Space t** changes the reading palette over the open page: ↑/↓ preview a palette, ←/→ choose light/dark, Enter or a click applies, and Escape cancels. The interface starts in Catppuccin Mocha; **Terminal** follows your terminal’s colors.
@@ -303,29 +325,35 @@ For PDF, DjVu and image-only EPUB, the reading theme sets the palette for margin
 
 Drag to select text, double-click a word or triple-click a paragraph (a text block in PDF). Right-click a word or selection for **Copy, Highlight, Search, Translate, Define, Add note** in a small menu beside the text. Right-clicking inside a selection keeps the whole passage. Escape or a click outside closes the menu.
 
+**Define** and **Translate** use the connections selected in [Configuration](#dictionaries-and-translation). They send the chosen text only when requested. Keyboard equivalents and Vim motions are listed below.
+
 Click a saved highlight to open its comment, or choose **Add note** from its context menu. Choose a color with the mouse, enter a comment and click **Save** or press **Ctrl+S**. Enter inserts a newline. Clearing a comment keeps the highlight; deleting both text and color removes the annotation.
+
+Press **Space a r** in a text book or PDF to read the comment at the cursor or selection without editing it.
 
 The highlight and comment editor offers all ten BookOrbit preset colors, with colored names and swatches. Imported custom RGB colors keep their exact value. Click a color or use Tab / Shift+Tab; **No fill** keeps a comment marked by an underline without a colored background.
 
-**Space a a → C** copies the selected passage as Markdown with its source and a local return link. **Y** copies plain text. Open a citation with `botui --open 'botui://open/…'` in the same profile. The original book and annotation must still be available. The link contains no local path or server address.
-
-**Space a a** opens the searchable list of highlights and notes. Select an entry to see its text and position in the book/section or its page number; use **Go**, **Edit**, **Color**, **Delete** or **Export**. **Space a p** adds a page note to a fixed-page document. Notes and highlights remain available locally. When you open an edition from a connected BookOrbit shelf, BOTUI synchronizes passage comments, colors and deletions in both directions: text uses exact CFI ranges, and PDF text highlights use page coordinates. Changes made offline are sent when you reopen that edition through BookOrbit. **Space a s** shows synchronization status and offers **Sync now / retry unconfirmed uploads**.
-
-A new profile opens text books at full width with Zen off, left alignment and no extra blank lines between paragraphs. **F2 → Reader** groups reading controls, text books, PDF and DjVu, comics and SyncTeX.
-
-**F2 → Reader → Display formulas** controls standalone formulas in EPUB and Markdown. **Auto** uses terminal graphics when available, **Graphics** requests a graphical formula, and **Text** always uses the terminal text grid. Formulas remain readable as text when graphic output is unavailable. Inline math stays in the text in all three modes.
-
-Open **F2 → Reader** to set the reading theme and layout for one edition. Text books also have alignment and heading rules. In EPUB and FB2 you can enable **Word hyphenation (EN/RU)** for ordinary prose, and adjust width, first-line indent and paragraph spacing. EPUB supports compact blocks. In the library, the same tab sets defaults. **Use global** restores inheritance for the selected setting. The quick theme and layout controls save the current book. **Space l w → A** previews alignment over the text. **Space l w → H** toggles hyphenation for the current EPUB or FB2. In continuous PDF reading, **Space l w → [ / ]** adjusts the vertical gap down to zero rows.
-
-In a PDF, press **Ctrl+P**, **Space P** (uppercase P), or choose **Print document…** in the reading menu (**Space m**) to print the original document. The system print dialog uses Python GI, GTK 3, Cairo and Poppler.
-
-**Space a s** counts acknowledged annotations and lets you jump to outstanding items. Each BookOrbit account and file has a separate notebook. Older entries with unclear ownership stay local. Keep a backup of your state before using an older release with the new notebooks.
+**Space a a** opens the searchable list of highlights and notes in this book. Choose an entry to jump to it, edit it, change its color or delete it. **Export** saves the book’s annotations as Markdown. Use **Space a p** to add a note to a whole page in a fixed-page document.
 
 From the start screen, press **A** for **Highlights & notes**. Type a book filename, quote or comment to find annotations saved on this device. Enter or click a result to open its passage in the matching edition. Annotations from unavailable files can still be read in the list.
 
-Concurrent edits keep both versions. A lost upload response is reconciled against the server before another create is attempted. An EPUB selection can span reader screens within one spine document. A PDF selection can span lines on one physical page. Whole-page PDF notes, selections across PDF pages or EPUB spine documents, and marks without an exact location stay local. **Space a s** shows their counts by reason. BOTUI displays BookOrbit `#RRGGBB` colors exactly and preserves the original color and style on the server when editing a comment.
+### Return to a passage
 
-**Define** and **Translate** use the connections selected in [Configuration](#dictionaries-and-translation). They send the chosen text only when requested. Keyboard equivalents and Vim motions are listed below.
+**Named bookmarks.** Press **Space b m**, type a name such as `First trip` and press **Enter**. Run `botui --mark "First trip"` to reopen that passage or page. With `botui --marks`, **Enter** opens a bookmark and closing the book returns you to the list. **Delete** asks for confirmation. These bookmarks belong to this profile and require the original file at its saved path. Vim marks and BookOrbit bookmarks are separate.
+
+**Markdown citations.** In **Space a a**, select an annotation and press **C** to copy the quote, its source and a local return link. The citation omits your comment. For a whole-page PDF note, **C** cites the page and **Y** copies the note as plain text.
+
+Pass the full link to `botui --open 'botui://open/…'` in the same profile. Keep the annotation and the original file at its saved path. The link contains no file path or server address. For clickable links on Linux, register the optional [desktop entry](scripts/botui-url.desktop) for `x-scheme-handler/botui`.
+
+### Sync notes with BookOrbit
+
+Each BookOrbit account and edition has its own set of annotations, including in downloaded copies. Older entries with unclear ownership stay local. Back up your BOTUI data before switching to an older version.
+
+Open the edition through BookOrbit to sync passage comments, colors and deletions in both directions, including changes made offline. BOTUI uses exact CFI ranges for text and page coordinates for PDF highlights.
+
+Press **Space a s** to see how many annotations the server has acknowledged. Choose a **Go** row to visit a local, pending or unconfirmed annotation. Choose **Sync now / retry unconfirmed uploads** to send outstanding changes.
+
+Concurrent edits keep both versions. A lost upload response is reconciled against the server before another create is attempted. An EPUB selection can span reader screens within one spine document. A PDF selection can span lines on one physical page. Whole-page PDF notes, selections across PDF pages or EPUB spine documents, and marks without an exact location stay local. **Space a s** shows their counts by reason. BOTUI displays BookOrbit `#RRGGBB` colors exactly and preserves the original color and style on the server when editing a comment.
 
 ## Controls
 
@@ -447,7 +475,7 @@ PDF search highlights each occurrence and brings it into view, including multipl
 | `Ctrl+S / Enter` | Note editor: save / new line; clearing the comment keeps its highlight; no text and no color deletes the annotation |
 | `Tab` or click a color | Note editor: highlight color; ✓ marks the current choice |
 | `[ ] / { }` | Text layout panel: narrow/widen page / decrease/increase column gap |
-| `/ / N / H / Y / Del / E` | Annotation list: filter / edit / color / copy / delete / export |
+| `/ / N / H / Y / C / Del / E` | Filter annotations / edit / color / copy text / copy Markdown citation / delete / export |
 | `P / L / S / Y / N` | Lookup result: provider / target language / source language / copy / save as note |
 
 </details>
@@ -492,6 +520,8 @@ botui --license
 ## Configuration
 
 **F2** edits settings in the same TOML file used for manual configuration. Run `botui --config-path` to locate it. Reader, appearance, library, BookOrbit and lookup settings are kept together; saving preserves unrelated values and comments.
+
+In `[keymap.reading]`, `b = "Space b a"` makes **b** toggle a bookmark and `q = "nop"` disables lowercase **q** in that mode. Press **Space K** in the reader or library to reload key bindings. **F1** shows the active shortcuts and conflicts. If the bindings are invalid, the previous ones stay active.
 
 ### Dictionaries and translation
 
