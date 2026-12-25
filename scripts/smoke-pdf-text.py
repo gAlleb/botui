@@ -271,6 +271,12 @@ with tempfile.TemporaryDirectory(prefix='botui-pdf-text-') as tmp:
         t.run('send-keys','-t','shelf','-H',*[f'{b:02x}' for b in paste.encode()])
         t.see('Find: Persisted PDF quote');t.keys('Enter','End','Home','Y');copied(d,notes(d)[0]['quote'])
         t.keys('Delete');t.see('Delete annotation?');t.keys('Down','Enter');t.see('No annotations');assert notes(d)==[]
+        t.keys('Escape')
+        t.wait('Back to the PDF', lambda f: 'PDF highlights & notes' not in f and ('▀' in f or '▄' in f))
+        t.keys('Space','a','p');t.see('Page note · clear to remove')
+        t.type('Only the page note');t.keys('Enter','Space','a','a')
+        t.see('Only the page note');t.keys('Y');copied(d,'Only the page note')
+        t.see('PDF highlights & notes')
         t.keys('Escape','Space','q')
     finally:t.run('kill-server',required=False)
     for mode in ('single', 'spread', 'scroll'):

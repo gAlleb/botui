@@ -395,7 +395,14 @@ impl Text {
                 }
                 KeyCode::Char('y' | 'Y') => {
                     if let Some(n) = note {
-                        self.message = crate::reader::clipboard::copy(&n.quote)?.into();
+                        let text = if n.quote.is_empty() {
+                            &n.body
+                        } else {
+                            &n.quote
+                        };
+                        self.message = crate::reader::clipboard::copy(text)
+                            .map(str::to_owned)
+                            .unwrap_or_else(|e| e.to_string());
                     }
                 }
                 KeyCode::Char('e' | 'E') => {
