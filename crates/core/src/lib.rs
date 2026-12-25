@@ -616,7 +616,7 @@ impl Pager {
             resize_origin: None,
             focus_illustration: None,
             layout,
-            source_lines: Self::source_index(!doc.styled.is_empty(), &lines),
+            source_lines: Self::source_index(doc, &lines),
             figure_starts: Self::index_figures(&lines),
             lines,
             page_starts: Vec::new(),
@@ -709,7 +709,7 @@ impl Pager {
             self.install(
                 reflow_cache::Snapshot {
                     size: self.book.size(layout),
-                    sources: Self::source_index(!doc.styled.is_empty(), &lines),
+                    sources: Self::source_index(doc, &lines),
                     lines,
                 },
                 layout,
@@ -819,7 +819,7 @@ impl Pager {
             replaced,
             sources: std::mem::take(&mut self.source_lines),
         });
-        self.source_lines = Self::source_index(!doc.styled.is_empty(), &self.lines);
+        self.source_lines = Self::source_index(doc, &self.lines);
         self.index_figures_and_pages();
         self.locate(position, false);
     }
@@ -865,7 +865,7 @@ impl Pager {
         {
             return None;
         }
-        let row = Self::line_at(anchor, &normal, &Self::source_index(true, &normal));
+        let row = Self::line_at(anchor, &normal, &Self::source_index(doc, &normal));
         let offset = self.first.checked_sub(row)?;
         let end = normal.len() - suffix;
         let context = prefix - 1..end + 1;
@@ -1032,8 +1032,8 @@ impl Pager {
         }
     }
 
-    fn source_index(styled: bool, lines: &[PageLine]) -> Vec<(Anchor, usize)> {
-        if !styled {
+    fn source_index(doc: &Document, lines: &[PageLine]) -> Vec<(Anchor, usize)> {
+        if doc.styled.is_empty() && doc.tables.is_empty() {
             return Vec::new();
         }
         let mut index = Vec::new();

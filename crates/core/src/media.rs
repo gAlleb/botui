@@ -1,6 +1,6 @@
 //! Layout for terminal illustrations and simple tables. Source text blocks are
 //! untouched, so existing reading positions and annotations keep their meaning.
-use super::{Anchor, Block, PageLine, wrap_block};
+use super::{Anchor, Block, PageLine, publisher::TextSpan, wrap_block};
 use unicode_width::UnicodeWidthStr;
 
 #[derive(Clone, Debug)]
@@ -10,20 +10,42 @@ pub struct TableRow {
     pub header: bool,
     pub columns: usize,
 }
-pub(super) fn table(lines: &mut Vec<PageLine>, start: usize, row: &TableRow, width: usize) {
+pub(super) fn table(
+    lines: &mut Vec<PageLine>,
+    start: usize,
+    row: &TableRow,
+    width: usize,
+    blocks: &[Block],
+) {
     let columns = row.columns.max(row.cells.len()).max(1);
     let cell_width = width.saturating_sub((columns - 1) * 3) / columns;
     let anchor = Anchor {
         block: start,
         byte: 0,
     };
+    // FB2 emits one block for each non-empty cell. Never guess offsets
+    // for a fallback EPUB row whose cell contents span other structures.
+    let mut next = start;
+    let sources: Vec<_> = row
+        .cells
+        .iter()
+        .map(|text| {
+            if text.is_empty() {
+                return None;
+            }
+            let block = next;
+            next += 1;
+            (block < row.end && blocks.get(block).is_some_and(|b| b.text == *text)).then_some(block)
+        })
+        .collect();
     if cell_width < 4 || columns > 12 {
         for (i, s) in row.cells.iter().enumerate() {
             let mut buf = vec![];
+            let prefix = format!("{}: ", i + 1);
             wrap_block(
                 &mut buf,
                 &Block {
-                    text: format!("{}: {s}", i + 1),
+                    text: format!("{prefix}{s}"),
                     heading: false,
                 },
                 start,
@@ -31,7 +53,19 @@ pub(super) fn table(lines: &mut Vec<PageLine>, start: usize, row: &TableRow, wid
                 0,
             );
             for mut l in buf {
-                l.start = anchor;
+                let skip = prefix.len().saturating_sub(l.start.byte).min(l.text.len());
+                let byte = l.start.byte.saturating_sub(prefix.len());
+                let len = l.text.len() - skip;
+                let at = sources[i]
+                    .filter(|_| len > 0 && s.get(byte..byte + len) == Some(&l.text[skip..]))
+                    .map(|block| Anchor { block, byte });
+                l.start = at.unwrap_or(anchor);
+                l.spans.push(TextSpan {
+                    bytes: skip..l.text.len(),
+                    source: at,
+                    source_end: byte + len,
+                    face: Default::default(),
+                });
                 lines.push(l);
             }
         }
@@ -58,25 +92,41 @@ pub(super) fn table(lines: &mut Vec<PageLine>, start: usize, row: &TableRow, wid
     let height = wrapped.iter().map(Vec::len).max().unwrap_or(0).max(1);
     for y in 0..height {
         let mut line = String::new();
+        let mut spans = Vec::new();
         for col in 0..columns {
             if col > 0 {
                 line.push_str(" │ ");
             }
-            let t = wrapped
-                .get(col)
-                .and_then(|v| v.get(y))
-                .map_or("", |l| l.text.as_str());
+            let cell = wrapped.get(col).and_then(|v| v.get(y));
+            let t = cell.map_or("", |l| l.text.as_str());
+            if let Some(cell) = cell
+                && let Some(&Some(block)) = sources.get(col)
+                && blocks[block]
+                    .text
+                    .get(cell.start.byte..cell.start.byte + t.len())
+                    == Some(t)
+            {
+                spans.push(TextSpan {
+                    bytes: line.len()..line.len() + t.len(),
+                    source: Some(Anchor {
+                        block,
+                        byte: cell.start.byte,
+                    }),
+                    source_end: cell.start.byte + t.len(),
+                    face: Default::default(),
+                });
+            }
             line.push_str(t);
             if col + 1 < columns {
                 line.push_str(&" ".repeat(cell_width.saturating_sub(t.width())));
             }
         }
         lines.push(PageLine {
-            spans: Vec::new(),
+            start: spans.first().and_then(|s| s.source).unwrap_or(anchor),
+            spans,
             indent: 0,
             text: line,
             heading: false,
-            start: anchor,
             figures: Vec::new(),
             surfaces: Vec::new(),
             table_header: row.header,

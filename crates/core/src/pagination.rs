@@ -207,7 +207,7 @@ impl BookLayout {
             }
             draw_images(lines, start);
             if let Some(row) = doc.tables.get(&start) {
-                media::table(lines, start, row, width.into());
+                media::table(lines, start, row, width.into(), &doc.blocks);
                 let end = row.end.clamp(start + 1, doc.blocks.len());
                 for i in start + 1..end {
                     draw_images(lines, i);

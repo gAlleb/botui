@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep FB2 table cells searchable and selectable across line wraps and narrow layouts.
 - Keep Markdown search results on one row so a mouse click opens the numbered match.
 - Make FB2 footnote numbers clickable at the actual link, even when the paragraph repeats the same digits.
 - Sync EPUB and FB2 highlights ending at a formatting boundary before a space with BookOrbit.

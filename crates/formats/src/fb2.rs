@@ -410,6 +410,37 @@ fn faces(node: Node<'_, '_>, block: usize) -> Vec<botui_core::publisher::TextSpa
 #[cfg(test)]
 mod tests {
     #[test]
+    fn wrapped_table_cells_keep_their_own_selection_and_search_addresses() {
+        use botui_core::{LayoutMode, Pager};
+        let doc = super::parse(b"<FictionBook><body><section><table><tr><td>Berlin Alexanderplatz</td><td/><td>Germany</td></tr></table></section></body></FictionBook>", "").unwrap();
+        for width in [12, 36, 90] {
+            let pager = Pager::new(&doc, width, 30, LayoutMode::Single);
+            let index = pager.search_index(&doc);
+            let mut cells = [String::new(), String::new()];
+            for line in pager.lines(0) {
+                for cell in line.text_cells(&doc) {
+                    cells[cell.source.start.block].push_str(&doc.text_range(cell.source));
+                }
+            }
+            assert_eq!(cells[0].replace(' ', ""), "BerlinAlexanderplatz");
+            assert_eq!(cells[1], "Germany");
+            for word in ["Alexanderplatz", "Germany"] {
+                let hit = &index.matches(word)[0];
+                let visible: String = pager
+                    .lines(0)
+                    .iter()
+                    .filter_map(|line| {
+                        index
+                            .visible_range(hit, line)
+                            .map(|range| &line.text[range])
+                    })
+                    .collect();
+                assert_eq!(visible, word, "width {width}");
+            }
+        }
+    }
+
+    #[test]
     fn link_regions_follow_the_actual_xml_nodes_even_with_duplicate_labels() {
         use botui_core::{LayoutMode, Pager};
         let src = r##"<FictionBook xmlns:l="http://www.w3.org/1999/xlink"><body><section>
