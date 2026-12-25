@@ -481,10 +481,10 @@ fn bookorbit_shelf(
                     let mut live = base.clone().and_then(|p| shelf.live_progress(&file, p));
                     let at = notices.len();
                     let read = (|| -> Result<Option<botui_bookorbit::progress::Move>> {
-                        if let Some(k) =
+                        let (change, percent) = if let Some(k) =
                             botui_formats::FileKind::from_path(&file).filter(|k| !k.readable())
                         {
-                            Ok(scan::read_pages(
+                            let (change, percent, _) = scan::read_pages(
                                 term,
                                 &file,
                                 k,
@@ -495,10 +495,10 @@ fn bookorbit_shelf(
                                 },
                                 scan::Source::Catalog,
                                 live.as_mut(),
-                            )?
-                            .0)
+                            )?;
+                            (change, percent)
                         } else {
-                            Ok(reader::read_server(
+                            let (change, percent, _) = reader::read_server(
                                 term,
                                 &file,
                                 botui_formats::open_document(&file)?,
@@ -509,9 +509,18 @@ fn bookorbit_shelf(
                                 },
                                 shelf.bookmarks.as_mut(),
                                 live.as_mut(),
-                            )?
-                            .0)
+                            )?;
+                            (change, Some(percent))
+                        };
+                        // Only an actual reading session belongs in --resume. Prefetching
+                        // with D or refreshing an offline position must not reorder history.
+                        if let shelf::EditionPath::Local(path) = &file
+                            && let Some(percent) = percent
+                            && let Err(e) = botui_store::HistoryEntry::record(path, percent)
+                        {
+                            notices.push(e.to_string());
                         }
+                        Ok(change)
                     })();
                     let read = if let Some(mut sync) = live {
                         sync.collect()?;

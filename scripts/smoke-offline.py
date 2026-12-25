@@ -28,6 +28,7 @@ with tempfile.TemporaryDirectory() as name, shelf.Fixture(False) as server:
         shelf.formats(term)
         term.keys("Down", "d")
         term.see("Saved in BookOrbit offline downloads")
+        assert not list((tmp / "state/botui/history").glob("*.json")), "D must not count as reading"
         # A pre-index Save offline is identified by its original account/file sidecar.
         downloads = tmp / ".local/share/botui/downloads"
         shutil.rmtree(downloads / ".editions")
@@ -220,6 +221,10 @@ with tempfile.TemporaryDirectory() as name, shelf.Fixture(False) as server:
         # A pre-existing OPDS download has no native account association.
         (downloads / "Only from OPDS.fb2").write_bytes(server.files[302][2])
         network = len(server.requests)
+        term = shelf.Terminal(tmp, binary, args=["--resume"])
+        term.wait("Resume the connected download from disk", lambda f: f.strip().startswith("Chapter 5"))
+        term.keys("Space", "q")
+        term.run("kill-server", required=False)
         term = shelf.Terminal(tmp, binary, args=[])
         term.see("BookOrbit offline downloads")
         term.keys("o")
