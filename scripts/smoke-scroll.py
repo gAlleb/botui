@@ -18,6 +18,11 @@ def saved(d):
     for p in d.rglob('*.json'):
         val=json.loads(p.read_text())
         if isinstance(val,dict) and 'spread' in val and 'block' in val:return val
+
+def history_percent(d):
+    history, = (d / 'state/botui/history').glob('*.json')
+    return json.loads(history.read_text())['percent']
+
 def text_scroll(d, keep_word=False):
     d.mkdir();file=d/'scroll.fb2'
     if keep_word:
@@ -51,11 +56,41 @@ def text_scroll(d, keep_word=False):
                re.findall(r'Passage \d+', f)[:1] == [at])
         for _ in range(18):t.keys('PageDown')
         t.see('Passage 099');stop(t);assert saved(d)['finished']
+        assert history_percent(d) == 100
+        t=start(d,file)
+        t.see('Passage 099')
+        t.keys('PageUp')
+        earlier=t.wait('Reread an earlier passage',lambda f:'Passage 099' not in f and 'Passage ' in f)
+        passage=re.findall(r'Passage \d+',earlier)[0]
+        stop(t)
+        assert 0 < history_percent(d) < 100 and saved(d)['finished']
+        t=start(d,'--resume')
+        t.wait('Resume the reread instead of skipping the book', lambda f:re.findall(r'Passage \d+',f)[:1]==[passage])
+        stop(t)
+        assert history_percent(d) < 100
     finally:t.run('kill-server',required=False)
 
 def wheel(t,button):
     data=f'\033[<{button};70;12M'
     t.run('send-keys','-t','shelf','-H',*[f'{b:02x}' for b in data.encode()])
+
+def scan_reread(d,file):
+    d.mkdir()
+    t=start(d,file)
+    try:
+        t.see('1 / 3')
+        t.keys('Right');t.see('2 / 3')
+        t.keys('Right');t.wait('Finished PDF',lambda f:'3 / 3' in f and '100%' in f)
+        stop(t)
+        assert history_percent(d) == 100
+        t=start(d,file)
+        t.see('3 / 3')
+        t.keys('Left');t.see('2 / 3')
+        stop(t)
+        assert history_percent(d) == 67 and saved(d)['finished']
+        t=start(d,'--resume');t.see('2 / 3');stop(t)
+        assert history_percent(d) == 67
+    finally:t.run('kill-server',required=False)
 
 def configured_wheel(d):
     d.mkdir();file=d/'scroll.fb2'
@@ -220,6 +255,7 @@ if __name__=='__main__':
         text_scroll(d/'keep-word', keep_word=True)
         configured_wheel(d/'wheel')
         pdf=d/'pages.pdf';pdf.write_bytes(s.pdf(True));scan_scroll(d/'pdf',pdf)
+        scan_reread(d/'reread',pdf)
         if shutil.which('c44') and shutil.which('djvm'):
             sheets=[]
             for i,color in enumerate((76,204,128)):

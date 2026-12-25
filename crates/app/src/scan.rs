@@ -1807,6 +1807,9 @@ pub(super) fn read_pages(
     let shelf_percent = if base.is_none()
         && let (Some(count), Some(saved)) =
             (total, store.as_ref().and_then(|s| s.load().ok()).flatten())
+        // A stale window may have yielded to a newer position on disk. Otherwise
+        // history should show the visible percent even on a previously finished book.
+        && (saved.anchor.block != n.saturating_sub(1) as usize || saved.scan_offset != offset)
     {
         let page = (saved.anchor.block.saturating_add(1)).min(count as usize) as u32;
         Some(scan_percent(

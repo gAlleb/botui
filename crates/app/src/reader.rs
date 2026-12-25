@@ -2355,7 +2355,11 @@ pub fn read_server(
     let shelf_percent = if base.is_none()
         && let Some(saved) = state.as_ref().and_then(|s| s.load().ok()).flatten()
     {
-        if saved.finished {
+        // A book may have been finished earlier and now be open halfway through.
+        // Prefer this viewport's progress, unless a newer window saved another place.
+        if saved.anchor == a && saved.illustration == reader.saved_position().illustration {
+            percent
+        } else if saved.finished {
             100.
         } else {
             reader.doc.text_percentage(saved.anchor).min(99.)
