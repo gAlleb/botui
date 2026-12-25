@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep PDF search results, links, notes and SyncTeX targets visible when scrolling with space between pages.
 - Copy the body of a page note with Y in the PDF annotations list and keep the list open on clipboard errors.
 - Resolve DjVu outline entries addressed by a page identifier, including identifiers with spaces.
 - Open Contents with Space o in a popup when a narrow terminal cannot fit the page sidebar.

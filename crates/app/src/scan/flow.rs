@@ -61,6 +61,15 @@ impl Strip<'_> {
             / u64::from(self.last_offset(n).max(1)))
         .min(65535) as u16
     }
+    /// Text positions are fractions of the sheet alone. A saved scroll
+    /// position also spans the gap below that sheet.
+    pub fn page_offset(&self, page: u32, fraction: u16) -> u16 {
+        if self.gap == 0 || page >= self.count {
+            return fraction;
+        }
+        let row = (u64::from(self.rows(page) - 1) * u64::from(fraction) + 32767) / 65535;
+        self.frac(page, row as u32)
+    }
     pub fn shift(&self, n: &mut u32, f: &mut u16, delta: i32) {
         let mut row = i64::from(self.row(*n, *f)) + i64::from(delta);
         while row < 0 && *n > 1 {

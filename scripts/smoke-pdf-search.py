@@ -32,10 +32,11 @@ def pdf(contents):
     return data
 
 
-def check(root, mode, fallback=False, zoom=100, rotate=False):
-    d = root / (mode + ('-fallback' if fallback else '') + f'-{zoom}-{rotate}')
+def check(root, mode, fallback=False, zoom=100, rotate=False, gap=0):
+    d = root / (mode + ('-fallback' if fallback else '') + f'-{zoom}-{rotate}-{gap}')
     (d / 'config/botui').mkdir(parents=True)
-    (d / 'config/botui/config.toml').write_text(f'reading_layout = "{mode}"\nscan_zoom = {zoom}\n')
+    (d / 'config/botui/config.toml').write_text(
+        f'reading_layout = "{mode}"\nscan_zoom = {zoom}\nscan_scroll_gap = {gap}\n')
     book = d / 'search.pdf'
     book.write_bytes(pdf([
         b'BT /F1 18 Tf 30 740 Td (lighthouse alpha lighthouse bravo) Tj 0 -600 Td (lighthouse charlie) Tj ET',
@@ -118,6 +119,7 @@ def check(root, mode, fallback=False, zoom=100, rotate=False):
         assert first == highlight(), 'Previous occurrence did not restore its position and highlight'
         t.keys('F3'); match(2)
         t.keys('F3'); match(3)
+        t.wait('Lower match remains above the page gap', lambda _: highlight())
         assert highlight() != second
         t.keys('F3'); match(4); t.see('3 / 3')
         t.keys('F3'); match(1); t.see('1 / 3')
@@ -189,6 +191,7 @@ sys.stdout.buffer.write(data)
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='botui-pdf-search-') as tmp:
         check_large_text_layer(Path(tmp))
+        check(Path(tmp), 'scroll', gap=32)
         for mode in ['single', 'spread', 'scroll']:
             check(Path(tmp), mode)
         gi = subprocess.run([sys.executable, '-I', '-c', "import gi, cairo; gi.require_version('Poppler', '0.18'); from gi.repository import Poppler"], capture_output=True)

@@ -208,7 +208,7 @@ pub(super) fn read_pages(
         n = location.page;
         offset = location.offset;
         crop = location.crop;
-        reveal = (!scrolling).then_some(region);
+        reveal = Some(region);
         dirty = true;
     }
     let mut text = text::Text::new(store.as_ref());
@@ -315,7 +315,7 @@ pub(super) fn read_pages(
                             );
                             crop = target.crop;
                             offset = target.offset;
-                            reveal = (!scrolling).then_some(region);
+                            reveal = Some(region);
                         }
                         history.record(
                             previous,
@@ -403,6 +403,9 @@ pub(super) fn read_pages(
         }
         pages.configure(appearance, paper);
         pages.poll();
+        if reveal.as_ref().is_some_and(|region| region.page != n) {
+            reveal = None;
+        }
         if !scrolling
             && pages.get(n).is_some()
             && let Some(region) = reveal.take()
@@ -429,6 +432,9 @@ pub(super) fn read_pages(
             crop,
             count: total.unwrap_or(0),
         };
+        if scrolling && total.is_some() && pages.get(n).is_some() && reveal.take().is_some() {
+            offset = view.strip(&pages).page_offset(n, offset);
+        }
         if let Some(count) = total {
             // Smaller sheets (especially landscape slides) can fit more than a spread.
             // Keep every visible slice, then prefetch two neighbours off screen.
@@ -868,7 +874,7 @@ pub(super) fn read_pages(
                     n = target.page;
                     offset = target.offset;
                     crop = target.crop;
-                    reveal = (!scrolling).then_some(region);
+                    reveal = Some(region);
                     dirty = true;
                 }
                 botui_fixed::text::LinkTarget::Uri(uri) => {
@@ -973,7 +979,7 @@ pub(super) fn read_pages(
                         offset = target.offset;
                         crop = target.crop;
                         history.record(from, target);
-                        reveal = (!scrolling).then(|| region.clone());
+                        reveal = Some(region.clone());
                         text.show_source(region);
                         message = format!("SyncTeX · page {n}");
                         text.message.clone_from(&message);
@@ -1315,7 +1321,7 @@ pub(super) fn read_pages(
                     n = target.page;
                     offset = target.offset;
                     crop = target.crop;
-                    reveal = (!scrolling).then_some(region);
+                    reveal = Some(region);
                     dirty = true;
                 }
                 continue;
@@ -1592,7 +1598,7 @@ pub(super) fn read_pages(
                                 n = target.page;
                                 offset = target.offset;
                                 crop = target.crop;
-                                reveal = (!scrolling).then_some(region);
+                                reveal = Some(region);
                                 dirty = true;
                             }
                             Ok(None) => (),
@@ -1783,7 +1789,7 @@ pub(super) fn read_pages(
             let target = text::location(&region, crop, appearance.quarter_turns, scrolling);
             crop = target.crop;
             offset = target.offset;
-            reveal = (!scrolling).then_some(region);
+            reveal = Some(region);
         }
         menu = false;
         if action == 7 && scrolling {
