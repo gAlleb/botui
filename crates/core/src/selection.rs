@@ -301,26 +301,14 @@ impl Document {
     }
     pub fn move_paragraph(&self, at: Anchor, forward: bool) -> Anchor {
         if let Some(md) = &self.markdown {
-            let current = self.paragraph_at(at).map_or(at.byte, |r| r.start.byte);
-            let mut starts: Vec<_> = md
-                .paragraphs
-                .iter()
-                .filter_map(|p| {
-                    self.paragraph_at(Anchor {
-                        block: 0,
-                        byte: p.start,
-                    })
-                    .map(|r| r.start)
-                })
-                .collect();
-            starts.sort();
-            starts.dedup();
-            return if forward {
-                starts.into_iter().find(|a| a.byte > at.byte)
+            let starts = &md.paragraph_starts;
+            let next = starts.partition_point(|&b| b <= at.byte);
+            let stop = if forward {
+                starts.get(next)
             } else {
-                starts.into_iter().rev().find(|a| a.byte < current)
-            }
-            .unwrap_or(at);
+                next.checked_sub(2).and_then(|i| starts.get(i))
+            };
+            return stop.map_or(at, |&byte| Anchor { block: 0, byte });
         }
         let block = if forward {
             ((at.block + 1)..self.blocks.len()).find(|&i| !self.blocks[i].text.is_empty())

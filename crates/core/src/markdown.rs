@@ -19,6 +19,34 @@ impl Markdown {
                 .push((start..self.text.len(), p.start.byte..p.end));
             previous = Some(p.end);
         }
+        self.index_paragraphs();
+    }
+
+    pub(crate) fn index_paragraphs(&mut self) {
+        self.paragraph_starts.clear();
+        // The parser emits paragraphs in opening order. Nested list items
+        // can share their first visible token with a child paragraph.
+        let mut token = 0;
+        for p in &self.paragraphs {
+            let byte = if self.show_source {
+                p.start
+            } else {
+                while self
+                    .mapping
+                    .get(token)
+                    .is_some_and(|(_, r)| r.end <= p.start)
+                {
+                    token += 1;
+                }
+                let Some((_, r)) = self.mapping.get(token).filter(|(_, r)| r.start < p.end) else {
+                    continue;
+                };
+                r.start
+            };
+            if self.paragraph_starts.last() != Some(&byte) {
+                self.paragraph_starts.push(byte);
+            }
+        }
     }
     pub fn source_range(&self, bytes: Range<usize>) -> Option<TextRange> {
         let first = self.mapping.partition_point(|(r, _)| r.end <= bytes.start);

@@ -837,6 +837,7 @@ fn parse(raw: String, fallback: &str) -> Document {
         passages,
         formula_operands,
         paragraphs,
+        paragraph_starts: Vec::new(),
         text: String::new(),
         mapping: Vec::new(),
     });
@@ -1234,6 +1235,48 @@ $x^2$ \[ untouched \]
                 .any(|l| l.text.contains("Before a b after"))
         );
     }
+    #[test]
+    fn paragraph_stops_follow_the_active_view_and_skip_empty_cells() {
+        let text = "# Title\n\n- **Москва**\n  - вложенный\n\n| A | B |\n|---|---|\n|   | Done |\n";
+        let mut doc = parse(text.into(), "test");
+        for source in [false, true, false] {
+            if source != doc.markdown.as_ref().unwrap().show_source {
+                doc.toggle_markdown();
+            }
+            let starts = &doc.markdown.as_ref().unwrap().paragraph_starts;
+            assert!(starts.windows(2).all(|s| s[0] < s[1]));
+            if source {
+                assert_eq!(starts[0], 0);
+                assert_eq!(starts[1], text.find("- **").unwrap());
+            } else {
+                let expected = ["Title", "Москва", "вложенный", "A", "B", "Done"]
+                    .map(|s| text.find(s).unwrap());
+                assert_eq!(starts, &expected);
+            }
+        }
+    }
+
+    #[test]
+    fn large_markdown_walk_uses_the_precomputed_paragraph_stops() {
+        let line = "Пример **text**.\n\n";
+        let doc = parse(line.repeat(4096), "test");
+        let mut at = Anchor::default();
+        for i in 1..4096 {
+            at = doc.move_paragraph(at, true);
+            assert_eq!(at.byte, i * line.len());
+        }
+        for i in (0..4095).rev() {
+            at = doc.move_paragraph(
+                Anchor {
+                    byte: at.byte + 2,
+                    ..at
+                },
+                false,
+            );
+            assert_eq!(at.byte, i * line.len());
+        }
+    }
+
     #[test]
     fn visible_words_paragraphs_and_entities_skip_markdown_delimiters() {
         let text = "Alpha **bravo** charlie. Привет мир.\n\nNext paragraph with &amp; and `code`.";

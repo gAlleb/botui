@@ -61,6 +61,8 @@ pub struct Markdown {
     /// Source extent covered by dragging across all visible operands of a TeX expression.
     pub formula_operands: std::collections::BTreeMap<usize, std::ops::Range<usize>>,
     pub paragraphs: Vec<std::ops::Range<usize>>,
+    /// Ordered, distinct source offsets of paragraph stops in the active view.
+    pub paragraph_starts: Vec<usize>,
     pub text: String,
     pub mapping: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
 }
@@ -70,6 +72,7 @@ impl Document {
             return false;
         };
         md.show_source = !md.show_source;
+        md.index_paragraphs();
         self.styled.insert(
             0,
             if md.show_source {
